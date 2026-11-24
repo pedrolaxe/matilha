@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestj
 import { z } from 'zod';
 import { MemberRole, TenantStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { SuperAdminOnly } from '../tenancy/super-admin.guard.js';
 import { InvitesService } from '../team/invites.service.js';
 import { TenantProvisioningService } from './tenant-provisioning.service.js';
@@ -43,6 +44,7 @@ export class AdminController {
     private readonly prisma: PrismaService,
     private readonly provisioning: TenantProvisioningService,
     private readonly invites: InvitesService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   @Get()
@@ -56,11 +58,13 @@ export class AdminController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: updateTenantSchema }) body: z.infer<typeof updateTenantSchema>,
   ) {
-    return this.prisma.tenant.update({ where: { id }, data: body, select: tenantSelect });
+    const tenant = await this.prisma.tenant.update({ where: { id }, data: body, select: tenantSelect });
+    if (tenant.status === 'SUSPENDED') this.realtime.disconnectTenant(id);
+    return tenant;
   }
 
   /** Convite avulso numa empresa (ex.: reenviar o link do dono). */

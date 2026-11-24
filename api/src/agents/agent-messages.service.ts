@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
-import type { MessageStatus } from '../generated/prisma/enums.js';
+import type { ChannelKind, MessageStatus } from '../generated/prisma/enums.js';
 import { messageInclude, toMessageDto, type Mention } from '../messages/message.mapper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 /**
@@ -11,9 +12,11 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
  */
 @Injectable()
 export class AgentMessagesService {
+  private readonly logger = new Logger(AgentMessagesService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Cria a mensagem vazia em STREAMING e já mostra no canal ("pensando…"). */
@@ -77,7 +80,30 @@ export class AgentMessagesService {
       channelId: p.channelId,
       channelKind: p.channelKind,
     });
+    if (status === 'DONE') await this.notify(p, dto);
     return dto;
+  }
+
+  /** Sino: menções, DM com o agente, threads e aprovações pendentes. Falha aqui não derruba a resposta. */
+  private async notify(p: { tenantId: string; channelId: string; channelKind: string }, dto: ReturnType<typeof toMessageDto>) {
+    const channel = { id: p.channelId, kind: p.channelKind as ChannelKind };
+    await this.notifications
+      .fromMessage(p.tenantId, channel, {
+        id: dto.id,
+        parentId: dto.parentId,
+        authorType: dto.authorType,
+        userId: null,
+        agentId: dto.agent?.id ?? null,
+        content: dto.content,
+        mentions: dto.mentions,
+      })
+      .catch((e: unknown) => this.logger.warn(`notificação falhou: ${(e as Error).message}`));
+    for (const approval of dto.approvals) {
+      if (approval.status !== 'PENDING' || !approval.requestedForId) continue;
+      await this.notifications
+        .approvalRequested(p.tenantId, approval.requestedForId, { id: dto.id, channelId: p.channelId })
+        .catch((e: unknown) => this.logger.warn(`notificação falhou: ${(e as Error).message}`));
+    }
   }
 
   /** Aviso do agente sem chamar o modelo (sem chave, orçamento, limite de taxa). */

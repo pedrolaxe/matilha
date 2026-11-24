@@ -14,6 +14,11 @@ export const envSchema = z.object({
   OPENROUTER_DEFAULT_MODEL: z.string().optional(),
   // Prefixo das chaves no Redis (fila do BullMQ, cache de modelos); o e2e usa outro para não misturar com o dev.
   REDIS_PREFIX: z.string().default('ac'),
+  // Rate limit por minuto: geral (por pessoa logada ou IP) e das rotas de login/refresh/convite (por IP).
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  // Atrás de proxy/load balancer: valor do "trust proxy" do Express (ex.: 1, loopback). Vazio = não confia.
+  TRUST_PROXY: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

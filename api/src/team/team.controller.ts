@@ -115,6 +115,7 @@ export class TeamController {
       await this.ensureAnotherOwner(target.id);
     }
     await this.db.client.membership.update({ where: { id }, data: { status: 'DISABLED' } });
+    this.realtime.disconnectUser(scope.tenantId, target.userId);
   }
 
   @TenantRoles(...ADMIN_ROLES)
@@ -149,7 +150,7 @@ export class TeamController {
   private async findMember(id: string) {
     const member = await this.db.client.membership.findFirst({
       where: { id, status: 'ACTIVE' },
-      select: { id: true, role: true },
+      select: { id: true, role: true, userId: true },
     });
     if (!member) throw new NotFoundException('Membro não encontrado');
     return member;

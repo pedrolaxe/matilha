@@ -12,6 +12,8 @@ import type { Workspace } from "@/lib/types";
 import { AppSidebar } from "./app-sidebar";
 import { isAdminRole, WorkspaceProvider } from "./workspace-context";
 import { RealtimeProvider } from "./realtime-provider";
+import { SearchProvider } from "./search-command";
+import { BrowserNotifier } from "./notifications";
 
 /** Shell de uma empresa: exige sessão e membership, e monta a sidebar. */
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
@@ -47,10 +49,13 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       value={{ slug, workspace: workspace.data, me: session, isAdmin: isAdminRole(workspace.data) }}
     >
       <RealtimeProvider>
-        <SidebarProvider className="h-svh">
-          <AppSidebar />
-          <SidebarInset className="min-h-0 min-w-0">{children}</SidebarInset>
-        </SidebarProvider>
+        <SearchProvider>
+          <BrowserNotifier />
+          <SidebarProvider className="h-svh">
+            <AppSidebar />
+            <SidebarInset className="min-h-0 min-w-0">{children}</SidebarInset>
+          </SidebarProvider>
+        </SearchProvider>
       </RealtimeProvider>
     </WorkspaceProvider>
   );

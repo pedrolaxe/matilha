@@ -44,17 +44,18 @@ model Tenant {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  memberships  Membership[]
-  invites      Invite[]
-  agents       Agent[]
-  channels     Channel[]
-  sections     ChannelSection[]
-  messages     Message[]
-  agentRuns    AgentRun[]
-  llmConfig    LlmConfig?
-  integrations IntegrationInstall[]
-  tasks        Task[]
-  approvals    ToolApproval[]
+  memberships   Membership[]
+  invites       Invite[]
+  agents        Agent[]
+  channels      Channel[]
+  sections      ChannelSection[]
+  messages      Message[]
+  agentRuns     AgentRun[]
+  llmConfig     LlmConfig?
+  integrations  IntegrationInstall[]
+  tasks         Task[]
+  approvals     ToolApproval[]
+  notifications Notification[]
 }
 
 model User {
@@ -76,6 +77,7 @@ model User {
   channelsCreated Channel[]
   tasksAssigned   Task[]          @relation("TaskAssignee")
   tasksCreated    Task[]          @relation("TaskCreator")
+  notifications   Notification[]
 }
 
 model Membership {
@@ -258,14 +260,17 @@ model Channel {
 }
 
 model ChannelMember {
-  id         String     @id @default(uuid()) @db.Uuid
-  channelId  String     @db.Uuid
-  memberType MemberType
-  userId     String?    @db.Uuid
-  agentId    String?    @db.Uuid
-  lastReadAt DateTime   @default(now())
-  notify     Boolean    @default(true)
-  joinedAt   DateTime   @default(now())
+  id          String      @id @default(uuid()) @db.Uuid
+  channelId   String      @db.Uuid
+  memberType  MemberType
+  userId      String?     @db.Uuid
+  agentId     String?     @db.Uuid
+  lastReadAt  DateTime    @default(now())
+  /**
+   * ALL: toda mensagem avisa; MENTIONS: só menções e respostas; NONE: silenciado.
+   */
+  notifyLevel NotifyLevel @default(MENTIONS)
+  joinedAt    DateTime    @default(now())
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -293,18 +298,22 @@ model Message {
   deletedAt   DateTime?
   createdAt   DateTime      @default(now())
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  channel   Channel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
-  agent     Agent?     @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  parent    Message?   @relation("Thread", fields: [parentId], references: [id], onDelete: Cascade)
-  replies   Message[]  @relation("Thread")
-  reactions Reaction[]
-  approvals ToolApproval[]
+  tenant        Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  channel       Channel                  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user          User?                    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  agent         Agent?                   @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  parent        Message?                 @relation("Thread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies       Message[]                @relation("Thread")
+  reactions     Reaction[]
+  approvals     ToolApproval[]
+  notifications Notification[]
+  /// Coluna gerada no banco (to_tsvector do conteúdo) para a busca; não escreva nela.
+  search        Unsupported("tsvector")? @default(dbgenerated("to_tsvector('portuguese'::regconfig, regexp_replace(content, '<@[a-z]+:[0-9a-f-]{36}>'::text, ' '::text, 'g'::text))"))
 
   @@index([channelId, createdAt])
   @@index([parentId])
   @@index([tenantId])
+  @@index([search], type: Gin)
 }
 
 model Reaction {
@@ -405,4 +414,39 @@ model ToolApproval {
 
   @@index([messageId])
   @@index([tenantId, status])
+}
+
+enum NotifyLevel {
+  ALL
+  MENTIONS
+  NONE
+}
+
+enum NotificationType {
+  MENTION
+  DIRECT
+  THREAD_REPLY
+  CHANNEL_MESSAGE
+  APPROVAL
+}
+
+/**
+ * Sino: o que alguém precisa ver (menção, DM, resposta na thread, aprovação pendente).
+ */
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  messageId String           @db.Uuid
+  channelId String           @db.Uuid
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, messageId, type])
+  @@index([tenantId, userId, createdAt])
 }

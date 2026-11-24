@@ -19,6 +19,7 @@ const updateSchema = z.object({
 
 const membersSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(200) });
 const dmSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(7) });
+const notifySchema = z.object({ level: z.enum(['ALL', 'MENTIONS', 'NONE']) });
 const sectionSchema = z.object({ name: z.string().trim().min(1).max(40) });
 
 @TenantScoped()
@@ -62,6 +63,11 @@ export class ChannelsController {
   @HttpCode(200)
   join(@Param('id', ParseUUIDPipe) id: string) {
     return this.channels.join(id);
+  }
+
+  @Patch('channels/:id/notifications')
+  setNotifyLevel(@Param('id', ParseUUIDPipe) id: string, @Body({ schema: notifySchema }) body: z.infer<typeof notifySchema>) {
+    return this.channels.setNotifyLevel(id, body.level);
   }
 
   @Post('channels/:id/leave')

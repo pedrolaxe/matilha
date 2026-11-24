@@ -17,6 +17,10 @@ import { MessagesModule } from './messages/messages.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
+import { SearchModule } from './search/search.module.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
+import { MessageHooksModule } from './messages/message-hooks.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -48,6 +52,10 @@ import { TasksModule } from './tasks/tasks.module.js';
     PrismaModule,
     TenancyModule,
     RealtimeModule,
+    MessageHooksModule,
+    // Depois do AuthenticationModule: o guard do rate limit precisa de request.user.
+    RateLimitModule,
+    NotificationsModule,
     LlmModule,
     IntegrationsModule,
     AuthModule,
@@ -57,6 +65,7 @@ import { TasksModule } from './tasks/tasks.module.js';
     AgentsModule,
     MessagesModule,
     TasksModule,
+    SearchModule,
   ],
   controllers: [AppController],
 })

@@ -5,7 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { api, API_URL, getAccessToken, refreshAccessToken } from "@/lib/api";
 import { chatKeys, markMessageDeleted, patchMessageContent, upsertMessage } from "@/lib/chat-cache";
-import type { ChatMessage } from "@/lib/types";
+import type { AppNotification, ChatMessage } from "@/lib/types";
+import { NOTIFICATION_EVENT, notificationsKey } from "./notifications";
 import { useWorkspace } from "./workspace-context";
 
 interface TypingEntry {
@@ -119,6 +120,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
       if (payload.channelId) queryClient.invalidateQueries({ queryKey: chatKeys.channel(slug, payload.channelId) });
     });
+    socket.on("notification.created", (notification: AppNotification) => {
+      queryClient.invalidateQueries({ queryKey: notificationsKey(slug) });
+      window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT, { detail: notification }));
+    });
+    socket.on("notifications.changed", () => queryClient.invalidateQueries({ queryKey: notificationsKey(slug) }));
+
     socket.on("mention", () => {
       queryClient.invalidateQueries({ queryKey: chatKeys.mentions(slug) });
       queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });

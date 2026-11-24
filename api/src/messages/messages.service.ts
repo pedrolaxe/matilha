@@ -6,6 +6,7 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 import { ADMIN_ROLES } from '../tenancy/tenant.guard.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { MessageHooks } from './message-hooks.js';
 import { messageInclude, parseMentions, toMessageDto, type Mention, type MessageDto } from './message.mapper.js';
 
@@ -21,6 +22,7 @@ export class MessagesService {
     private readonly channels: ChannelsService,
     private readonly realtime: RealtimeGateway,
     private readonly hooks: MessageHooks,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Mensagens do canal (sem as respostas de thread), da mais antiga para a mais nova. */
@@ -40,6 +42,8 @@ export class MessagesService {
     let parent = await this.findMessage(messageId);
     if (parent.parentId) parent = await this.findMessage(parent.parentId);
     await this.channels.assertCanRead(parent.channelId);
+    const { tenantId, userId } = this.tenant.require();
+    await this.notifications.markThreadRead(tenantId, userId, parent.id);
     const replies = await this.db.client.message.findMany({
       where: { parentId: parent.id },
       include: messageInclude,

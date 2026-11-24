@@ -7,6 +7,14 @@ import { RedisIoAdapter } from './realtime/redis-io.adapter.js';
 export function configureApp(app: INestApplication) {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   app.setGlobalPrefix('api');
+  // Sem isso, atrás de proxy todo mundo teria o IP do proxy (e o mesmo contador de rate limit).
+  const trustProxy = config.get('TRUST_PROXY', { infer: true });
+  if (trustProxy) {
+    (app.getHttpAdapter().getInstance() as { set(key: string, value: unknown): void }).set(
+      'trust proxy',
+      /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy,
+    );
+  }
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.enableCors({ origin: config.get('WEB_ORIGIN', { infer: true }), credentials: true });
   app.enableShutdownHooks();

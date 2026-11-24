@@ -109,6 +109,8 @@ export interface ChannelDetail {
   sectionId: string | null;
   createdById: string | null;
   isMember: boolean;
+  /** Preferência de aviso da pessoa no canal; null quando não é membro. */
+  notifyLevel: NotifyLevel | null;
   members: UserBrief[];
 }
 
@@ -296,4 +298,48 @@ export interface Task {
 export interface TasksResult {
   provider: { key: string; name: string; filters: TaskFilter[]; editable: boolean };
   tasks: Task[];
+}
+
+export interface SearchMessageHit {
+  id: string;
+  channelId: string;
+  parentId: string | null;
+  authorType: "USER" | "AGENT" | "SYSTEM";
+  userId: string | null;
+  agentId: string | null;
+  createdAt: string;
+  /** Trecho com os termos encontrados entre os caracteres de controle 0x02 e 0x03. */
+  snippet: string;
+  channel: { name: string | null; kind: ChannelDetail["kind"]; agentId: string | null };
+}
+
+export interface SearchResults {
+  messages: SearchMessageHit[];
+  channels: { id: string; name: string; kind: "PUBLIC" | "PRIVATE"; topic: string | null }[];
+  people: { id: string; name: string; avatarUrl: string | null; role: string; title: string | null }[];
+  agents: { id: string; name: string; slug: string; color: string; description: string | null }[];
+}
+
+export type NotifyLevel = "ALL" | "MENTIONS" | "NONE";
+
+export interface AppNotification {
+  id: string;
+  type: "MENTION" | "DIRECT" | "THREAD_REPLY" | "CHANNEL_MESSAGE" | "APPROVAL";
+  channelId: string;
+  readAt: string | null;
+  createdAt: string;
+  channel: { kind: ChannelDetail["kind"]; name: string | null; agentId: string | null };
+  message: {
+    id: string;
+    parentId: string | null;
+    authorType: "USER" | "AGENT" | "SYSTEM";
+    userId: string | null;
+    agentId: string | null;
+    preview: string;
+  };
+}
+
+export interface NotificationList {
+  unread: number;
+  items: AppNotification[];
 }

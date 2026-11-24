@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BellIcon,
   BlocksIcon,
   BotIcon,
   CheckIcon,
@@ -23,7 +22,6 @@ import {
   ShieldIcon,
   UsersIcon,
 } from "lucide-react";
-import { toast } from "sonner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,7 +42,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -55,14 +52,16 @@ import { useSession } from "@/lib/session";
 import type { Agent, Sidebar as SidebarData, TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
+import { NotificationsBell } from "./notifications";
 import { PresenceDot } from "./presence-dot";
+import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
-const soon = (what: string) => () => toast(`${what} chega numa próxima fase.`);
 
 export function AppSidebar() {
   const { slug } = useWorkspace();
   const pathname = usePathname();
+  const openSearch = useOpenSearch();
   const base = `/${slug}`;
 
   const nav = [
@@ -81,6 +80,13 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={openSearch} className="text-muted-foreground">
+                <SearchIcon />
+                <span>Buscar</span>
+                <kbd className="ml-auto font-mono text-xs">Ctrl K</kbd>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             {nav.map((item) => (
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton
@@ -454,10 +460,7 @@ function NavUser() {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <SidebarMenuAction className="top-3.5" onClick={soon("As notificações")}>
-          <BellIcon />
-          <span className="sr-only">Notificações</span>
-        </SidebarMenuAction>
+        <NotificationsBell />
       </SidebarMenuItem>
     </SidebarMenu>
   );

@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useRef } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useMessageScrollerScrollable } from "@shadcn/react/message-scroller";
+import { useMessageScroller, useMessageScrollerScrollable } from "@shadcn/react/message-scroller";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
   MessageScroller,
@@ -16,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
+import { cn } from "@/lib/utils";
 import type { ChatMessage, MessagePage } from "@/lib/types";
 import { MessageItem } from "./message-item";
 
@@ -86,12 +88,26 @@ export function MessageList({
 
   const messages = [...query.data.pages].reverse().flatMap((p) => p.messages);
   if (messages.length === 0) return <>{emptyState}</>;
+  return <Messages messages={messages} query={query} onOpenThread={onOpenThread} />;
+}
+
+function Messages({
+  messages,
+  query,
+  onOpenThread,
+}: {
+  messages: ChatMessage[];
+  query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
+  onOpenThread: (messageId: string) => void;
+}) {
+  const highlight = useSearchParams().get("m");
 
   return (
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport preserveScrollOnPrepend aria-label="Mensagens">
           <MessageScrollerContent className="gap-0 pt-4 pb-2">
+            <JumpTo messageId={highlight} loaded={messages.some((m) => m.id === highlight)} />
             <LoadOlder
               hasMore={query.hasNextPage}
               loading={query.isFetchingNextPage}
@@ -109,7 +125,10 @@ export function MessageList({
                       </Marker>
                     </MessageScrollerItem>
                   )}
-                  <MessageScrollerItem messageId={message.id}>
+                  <MessageScrollerItem
+                    messageId={message.id}
+                    className={cn("transition-colors duration-1000", message.id === highlight && "bg-primary/10")}
+                  >
                     <MessageItem
                       message={message}
                       compact={!newDay && isContinuation(prev, message)}
@@ -142,4 +161,27 @@ function LoadOlder({ hasMore, loading, onLoad }: { hasMore: boolean; loading: bo
       {loading ? <Spinner /> : <span className="text-xs text-muted-foreground">Role para ver mais</span>}
     </div>
   );
+}
+
+/**
+ * Veio da busca (?m=id): rola até a mensagem e tira o parâmetro depois de uns
+ * segundos, para o destaque não voltar ao recarregar. Mensagens antigas que
+ * ainda não foram carregadas não são buscadas: o canal abre no fim.
+ */
+function JumpTo({ messageId, loaded }: { messageId: string | null; loaded: boolean }) {
+  const { scrollToMessage } = useMessageScroller();
+  const router = useRouter();
+  const pathname = usePathname();
+  const done = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!messageId || !loaded || done.current === messageId) return;
+    done.current = messageId;
+    // Espera o item montar antes de rolar.
+    requestAnimationFrame(() => scrollToMessage(messageId, { align: "center" }));
+    const clear = setTimeout(() => router.replace(pathname, { scroll: false }), 3000);
+    return () => clearTimeout(clear);
+  }, [messageId, loaded, scrollToMessage, router, pathname]);
+
+  return null;
 }

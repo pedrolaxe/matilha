@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -28,6 +29,14 @@ const acceptSchema = z.object({
   password: z.string().min(8, 'A senha precisa de pelo menos 8 caracteres').max(1024),
 });
 
+/**
+ * Login e aceite de convite (testam senha ou token de convite): limite menor, por IP. Lido em tempo
+ * de execução porque o e2e usa um valor alto (faz vários logins por minuto).
+ */
+const AUTH_THROTTLE = {
+  default: { ttl: 60_000, limit: () => Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? 20) },
+};
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -38,6 +47,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @Throttle(AUTH_THROTTLE)
   @Post('login')
   @HttpCode(200)
   async login(@Body({ schema: loginSchema }) body: z.infer<typeof loginSchema>, @Res({ passthrough: true }) res: Response) {
@@ -48,6 +58,8 @@ export class AuthController {
 
   /** Troca o refresh token do cookie por um novo par (rotação; reuso derruba a família). */
   @Public()
+  // Refresh fica no limite geral: cada aba, recarga e reconexão do socket renova o token,
+  // e ele exige o cookie httpOnly (não dá para adivinhar como uma senha).
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -91,6 +103,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle(AUTH_THROTTLE)
   @Post('invites/:token/accept')
   @HttpCode(200)
   async acceptInvite(

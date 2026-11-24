@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
+import type { NotifyLevel } from '../generated/prisma/enums.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
@@ -34,6 +36,7 @@ export class ChannelsService {
     private readonly prisma: PrismaService,
     private readonly tenant: TenantContext,
     private readonly realtime: RealtimeGateway,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Canal da empresa atual, ou 404. */
@@ -120,7 +123,7 @@ export class ChannelsService {
   }
 
   private async unreadCounts(userId: string, tenantId: string) {
-    const rows = await this.prisma.$queryRaw<{ channelId: string; unread: number; mentions: number }[]>`
+    const rows = await this.db.raw<{ channelId: string; unread: number; mentions: number }[]>(Prisma.sql`
       SELECT cm."channelId",
              count(m.id)::int AS unread,
              count(m.id) FILTER (
@@ -134,7 +137,7 @@ export class ChannelsService {
         AND m."parentId" IS NULL
         AND (m."userId" IS NULL OR m."userId" <> cm."userId")
       WHERE cm."userId" = ${userId}::uuid
-      GROUP BY cm."channelId"`;
+      GROUP BY cm."channelId"`);
     return new Map(rows.map((r) => [r.channelId, { unread: r.unread, mentions: r.mentions }]));
   }
 
@@ -160,10 +163,11 @@ export class ChannelsService {
     const { userId } = this.tenant.require();
     const members = await this.prisma.channelMember.findMany({
       where: { channelId, memberType: 'USER' },
-      select: { user: { select: userBrief } },
+      select: { notifyLevel: true, user: { select: userBrief } },
       orderBy: { joinedAt: 'asc' },
     });
     const users = members.flatMap((m) => (m.user ? [m.user] : []));
+    const mine = members.find((m) => m.user?.id === userId);
     return {
       id: channel.id,
       name: channel.name,
@@ -171,7 +175,8 @@ export class ChannelsService {
       kind: channel.kind,
       sectionId: channel.sectionId,
       createdById: channel.createdById,
-      isMember: users.some((u) => u.id === userId),
+      isMember: !!mine,
+      notifyLevel: mine?.notifyLevel ?? null,
       members: users,
     };
   }
@@ -275,9 +280,19 @@ export class ChannelsService {
   }
 
   async markRead(channelId: string) {
-    const { userId } = this.tenant.require();
+    const { userId, tenantId } = this.tenant.require();
     await this.find(channelId);
     await this.prisma.channelMember.updateMany({ where: { channelId, userId }, data: { lastReadAt: new Date() } });
+    await this.notifications.markChannelRead(tenantId, userId, channelId);
+  }
+
+  /** Preferência de aviso da pessoa neste canal (precisa ser membro). */
+  async setNotifyLevel(channelId: string, level: NotifyLevel) {
+    const { userId } = this.tenant.require();
+    await this.find(channelId);
+    const { count } = await this.prisma.channelMember.updateMany({ where: { channelId, userId }, data: { notifyLevel: level } });
+    if (!count) throw new ForbiddenException('Entre no canal para escolher os avisos');
+    return { notifyLevel: level };
   }
 
   /** Abre (ou reaproveita) a conversa direta com essas pessoas. */

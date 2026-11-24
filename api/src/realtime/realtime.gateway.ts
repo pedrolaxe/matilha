@@ -26,6 +26,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   @WebSocketServer() server!: Server;
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly verifier: JwtVerifier;
+  /** Fecha o socket quando o access token vence: o cliente renova e reconecta. */
+  private readonly expiry = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -46,8 +48,19 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   async handleConnection(socket: Socket) {
     try {
-      const data = await this.authenticate(socket);
+      const { exp, ...data } = await this.authenticate(socket);
       socket.data = data;
+      if (exp) {
+        const timer = setTimeout(
+          () => {
+            socket.emit('auth_error', { message: 'Sessão expirou' });
+            socket.disconnect(true);
+          },
+          Math.max(exp * 1000 - Date.now(), 0),
+        );
+        timer.unref();
+        this.expiry.set(socket.id, timer);
+      }
       const channels = await this.prisma.channelMember.findMany({
         where: { userId: data.userId, channel: { tenantId: data.tenantId, archivedAt: null } },
         select: { channelId: true },
@@ -66,6 +79,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   async handleDisconnect(socket: Socket) {
+    clearTimeout(this.expiry.get(socket.id));
+    this.expiry.delete(socket.id);
     const data = socket.data as SocketData | undefined;
     if (!data?.userId) return;
     const key = presenceKey(data.tenantId);
@@ -114,12 +129,26 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (userIds.length) this.server.in(userIds.map((id) => userRoom(tenantId, id))).socketsLeave(channelRoom(channelId));
   }
 
-  private async authenticate(socket: Socket): Promise<SocketData> {
+  /**
+   * Corta na hora os sockets de quem perdeu o acesso (removido da empresa). O
+   * socket só autentica ao conectar; sem isso ele seguiria recebendo eventos.
+   */
+  disconnectUser(tenantId: string, userId: string) {
+    this.server.in(userRoom(tenantId, userId)).disconnectSockets(true);
+  }
+
+  /** Empresa suspensa: ninguém dela continua conectado. */
+  disconnectTenant(tenantId: string) {
+    this.server.in(tenantRoom(tenantId)).disconnectSockets(true);
+  }
+
+  private async authenticate(socket: Socket): Promise<SocketData & { exp?: number }> {
     const { token, tenant } = (socket.handshake.auth ?? {}) as { token?: string; tenant?: string };
     if (!token || !tenant) throw new Error('Informe token e empresa');
     let sub: string | undefined;
+    let exp: number | undefined;
     try {
-      ({ sub } = await this.verifier.verify(token));
+      ({ sub, exp } = await this.verifier.verify(token));
     } catch {
       throw new Error('Token inválido ou expirado');
     }
@@ -130,7 +159,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     });
     if (!membership) throw new Error('Você não faz parte desta empresa');
     this.logger.debug(`socket ${socket.id} conectado: ${sub}@${tenant}`);
-    return { userId: sub, tenantId: membership.tenantId, name: membership.user.name };
+    return { userId: sub, tenantId: membership.tenantId, name: membership.user.name, exp };
   }
 }
 

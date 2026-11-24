@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Conversation } from "@/components/chat/conversation";
+import { NotifyLevelSubmenu } from "@/components/workspace/notifications";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
@@ -147,6 +148,9 @@ function ChannelConversation({ channelId }: { channelId: string }) {
                     <PencilIcon />
                     Editar tópico
                   </DropdownMenuItem>
+                  {channel.notifyLevel && (
+                    <NotifyLevelSubmenu channelId={channel.id} level={channel.notifyLevel} onChanged={() => void refresh()} />
+                  )}
                   <DropdownMenuItem onClick={() => leave.mutate()}>
                     <LogOutIcon />
                     Sair do canal

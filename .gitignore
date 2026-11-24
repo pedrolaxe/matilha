@@ -8,9 +8,14 @@ coverage/
 .env
 .env.local
 .env.*.local
+.env.prod
 
 # cliente Prisma gerado (pnpm install roda prisma generate)
 api/src/generated/
 
 .DS_Store
 .claude/settings.local.json
+
+# Playwright
+web/test-results/
+web/playwright-report/
