@@ -1,0 +1,200 @@
+"use client";
+
+import { useParams, useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArchiveIcon, BotIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon, UsersIcon } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Conversation } from "@/components/chat/conversation";
+import { PageHeader } from "@/components/workspace/page-header";
+import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
+import { chatKeys } from "@/lib/chat-cache";
+import type { BrowseChannel, ChannelDetail, Sidebar } from "@/lib/types";
+
+/** Resolve o canal pelo nome da URL: primeiro nos meus canais, depois nos públicos. */
+function useChannelId(name: string) {
+  const sidebar = useTenantQuery<Sidebar>(["channels"], "/channels");
+  const fromSidebar = sidebar.data?.channels.find((c) => c.name === name)?.id;
+  const browse = useTenantQuery<BrowseChannel[]>(["browse"], "/channels/browse");
+  return { id: fromSidebar ?? browse.data?.find((c) => c.name === name)?.id, loading: !fromSidebar && browse.isPending };
+}
+
+export function ChannelView() {
+  const { channel: rawName } = useParams<{ channel: string }>();
+  const name = decodeURIComponent(rawName);
+  const { id, loading } = useChannelId(name);
+
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-2 p-4">
+        <Skeleton className="h-6 w-40" />
+      </div>
+    );
+  }
+  if (!id) {
+    return (
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyTitle>Canal não encontrado</EmptyTitle>
+          <EmptyDescription>Ele não existe, foi arquivado ou é privado.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+  return <ChannelConversation channelId={id} />;
+}
+
+function ChannelConversation({ channelId }: { channelId: string }) {
+  const { slug, me, isAdmin } = useWorkspace();
+  const call = useTenantApi();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+
+  const detail = useQuery({
+    queryKey: chatKeys.channel(slug, channelId),
+    queryFn: () => call<ChannelDetail>(`/channels/${channelId}`),
+  });
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: chatKeys.channel(slug, channelId) }),
+      queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) }),
+      queryClient.invalidateQueries({ queryKey: ["tenant", slug, "browse"] }),
+    ]);
+
+  const join = useMutation({
+    mutationFn: () => call(`/channels/${channelId}/join`, { method: "POST" }),
+    onSuccess: refresh,
+    onError: (e) => toast.error(e.message),
+  });
+  const leave = useMutation({
+    mutationFn: () => call(`/channels/${channelId}/leave`, { method: "POST" }),
+    onSuccess: async () => {
+      await refresh();
+      router.push(`/${slug}`);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const archive = useMutation({
+    mutationFn: () => call(`/channels/${channelId}/archive`, { method: "POST" }),
+    onSuccess: async () => {
+      await refresh();
+      router.push(`/${slug}`);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const setTopic = useMutation({
+    mutationFn: (topic: string) => call(`/channels/${channelId}`, { method: "PATCH", body: { topic } }),
+    onSuccess: refresh,
+    onError: (e) => toast.error(e.message),
+  });
+
+  if (detail.isPending) {
+    return (
+      <div className="flex flex-col gap-2 p-4">
+        <Skeleton className="h-6 w-40" />
+      </div>
+    );
+  }
+  if (detail.isError) {
+    return <p className="p-4 text-sm text-destructive">{detail.error.message}</p>;
+  }
+
+  const channel = detail.data;
+  const Icon = channel.kind === "PRIVATE" ? LockIcon : HashIcon;
+  const canManage = channel.createdById === me.user.id || isAdmin;
+
+  const header = (
+    <PageHeader
+      title={channel.name}
+      description={channel.topic}
+      icon={<Icon className="size-4" />}
+      actions={
+        <>
+          <Button variant="ghost" size="sm" aria-label="Membros" title={channel.members.map((m) => m.name).join(", ")}>
+            <UsersIcon data-icon="inline-start" />
+            {channel.members.length}
+          </Button>
+          {channel.isMember && (
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Opções do canal" />}>
+                <EllipsisIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-48">
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      const topic = window.prompt("Tópico do canal", channel.topic ?? "");
+                      if (topic !== null) setTopic.mutate(topic);
+                    }}
+                  >
+                    <PencilIcon />
+                    Editar tópico
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => leave.mutate()}>
+                    <LogOutIcon />
+                    Sair do canal
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                {canManage && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => {
+                          if (window.confirm(`Arquivar #${channel.name}? Ninguém mais poderá escrever nele.`)) archive.mutate();
+                        }}
+                      >
+                        <ArchiveIcon />
+                        Arquivar canal
+                      </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </>
+      }
+    />
+  );
+
+  return (
+    <Conversation
+      channelId={channel.id}
+      label={`#${channel.name}`}
+      header={header}
+      canPost={channel.isMember}
+      onJoin={() => join.mutate()}
+      placeholder={`Mensagem para #${channel.name} - use @ para chamar um agente`}
+      emptyState={
+        <Empty className="flex-1 justify-end">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <BotIcon />
+            </EmptyMedia>
+            <EmptyTitle>Diga oi em #{channel.name}</EmptyTitle>
+            <EmptyDescription>Mencione um agente com @ e ele entra na conversa.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      }
+    />
+  );
+}

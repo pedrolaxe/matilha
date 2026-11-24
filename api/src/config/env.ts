@@ -1,0 +1,28 @@
+import { z } from 'zod';
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  API_PORT: z.coerce.number().int().default(4100),
+  WEB_ORIGIN: z.string().url().default('http://localhost:3100'),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().url(),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET precisa de pelo menos 32 caracteres'),
+  APP_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i, 'APP_ENCRYPTION_KEY precisa ser 32 bytes em hex (64 caracteres)'),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_DEFAULT_MODEL: z.string().optional(),
+  // Prefixo das chaves no Redis (fila do BullMQ, cache de modelos); o e2e usa outro para não misturar com o dev.
+  REDIS_PREFIX: z.string().default('ac'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const parsed = envSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Variáveis de ambiente inválidas:\n${issues}`);
+  }
+  return parsed.data;
+}

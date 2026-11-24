@@ -1,0 +1,76 @@
+import type { z } from 'zod';
+
+/** Tarefa no formato comum: nativa ou vinda de um provider (Jira…). */
+export interface TaskDto {
+  id: string;
+  /** Chave no sistema de origem (ex.: PROJ-123). */
+  key: string | null;
+  title: string;
+  description?: string | null;
+  /** Nome do status como o sistema de origem chama. */
+  status: string;
+  statusCategory: 'todo' | 'doing' | 'done';
+  type?: string | null;
+  priority?: string | null;
+  assignee: { id?: string; name: string; avatarUrl?: string | null } | null;
+  url: string | null;
+  dueAt?: string | null;
+  updatedAt: string;
+}
+
+export type TaskFilter = 'mine' | 'sprint' | 'all';
+
+export interface TaskQuery {
+  filter: TaskFilter;
+  search?: string;
+  /** E-mail de quem pediu: o provider acha a pessoa dele por aqui ("minhas"). */
+  userEmail: string;
+}
+
+export interface TasksProvider<C> {
+  /** Filtros que o provider entende; "sprint" só faz sentido em alguns. */
+  filters: TaskFilter[];
+  list(config: C, query: TaskQuery): Promise<TaskDto[]>;
+  get(config: C, key: string): Promise<TaskDto | null>;
+}
+
+/** Ferramenta que um agente pode chamar (tool calling do OpenRouter). */
+export interface AgentTool<C> {
+  name: string;
+  description: string;
+  /** JSON Schema dos argumentos. */
+  parameters: Record<string, unknown>;
+  /** true: muda algo fora do chat e precisa de aprovação de uma pessoa. */
+  requiresApproval: boolean;
+  /** Frase do que vai acontecer, mostrada no cartão de aprovação. */
+  describe?(args: Record<string, unknown>): string;
+  run(config: C, args: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface ConnectionResult {
+  ok: boolean;
+  message: string;
+}
+
+/**
+ * Uma integração. Cada plugin se registra no IntegrationsModule; o front
+ * monta o formulário a partir do `configSchema` (JSON Schema com `.meta()`).
+ * Campos com `meta({ secret: true })` são guardados cifrados e nunca voltam.
+ */
+export interface IntegrationPlugin<C = Record<string, unknown>> {
+  key: string;
+  name: string;
+  description: string;
+  /** Nome de um ícone do lucide (o front mapeia). */
+  icon: string;
+  configSchema: z.ZodType<C>;
+  testConnection(config: C): Promise<ConnectionResult>;
+  tasks?: TasksProvider<C>;
+  tools?: AgentTool<C>[];
+  /** Detecta referências a itens no texto do chat (ex.: PROJ-123). */
+  previewPattern?: RegExp;
+}
+
+export const INTEGRATION_PLUGINS = Symbol('INTEGRATION_PLUGINS');
+
+export class IntegrationError extends Error {}

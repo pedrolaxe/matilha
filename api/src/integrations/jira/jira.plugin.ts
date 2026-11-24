@@ -1,0 +1,333 @@
+import { createHash } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { z } from 'zod';
+import type { Env } from '../../config/env.js';
+import { RedisService } from '../../realtime/redis.service.js';
+import {
+  IntegrationError,
+  type AgentTool,
+  type IntegrationPlugin,
+  type TaskDto,
+  type TaskQuery,
+} from '../integration-plugin.js';
+import { adfToText, textToAdf } from './adf.js';
+
+const CACHE_TTL_S = 60;
+const ISSUE_KEY = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/;
+const FIELDS = 'summary,status,assignee,priority,issuetype,updated,duedate';
+
+/** Argumento vindo do modelo: só texto ou número viram string. */
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : fallback;
+}
+
+function buildSchema(production: boolean) {
+  return z.object({
+    siteUrl: z
+      .string()
+      .trim()
+      .url('URL inválida')
+      .refine((v) => /^https?:\/\//.test(v), 'Use http(s)')
+      // Em produção só Atlassian Cloud: a API faz requisições para essa URL com o token.
+      .refine(
+        (v) => !production || /^https:\/\/[a-z0-9-]+\.(atlassian\.net|jira\.com)\/?$/i.test(v),
+        'Use o endereço do Jira Cloud, ex.: https://suaempresa.atlassian.net',
+      )
+      .meta({ title: 'Site do Jira', placeholder: 'https://suaempresa.atlassian.net' }),
+    email: z.string().trim().email('E-mail inválido').meta({
+      title: 'E-mail da conta',
+      description: 'A conta dona do API token. As tarefas e as ações dos agentes usam as permissões dela.',
+    }),
+    apiToken: z.string().trim().min(10, 'Token curto demais').meta({
+      title: 'API token',
+      description: 'Crie em id.atlassian.com → Segurança → Tokens de API.',
+      secret: true,
+    }),
+    projectKeys: z
+      .string()
+      .trim()
+      .regex(/^$|^[A-Z][A-Z0-9]+(\s*,\s*[A-Z][A-Z0-9]+)*$/, 'Chaves em maiúsculas separadas por vírgula')
+      .optional()
+      .meta({ title: 'Projetos', description: 'Ex.: NOW, CRM. Vazio = todos que a conta enxerga.', placeholder: 'NOW, CRM' }),
+    baseJql: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .meta({ title: 'JQL base', description: 'Substitui o filtro de projetos.', widget: 'textarea', placeholder: 'project = NOW AND status != Cancelado' }),
+  });
+}
+
+export type JiraConfig = z.infer<ReturnType<typeof buildSchema>>;
+
+interface JiraIssue {
+  id: string;
+  key: string;
+  fields: {
+    summary: string;
+    description?: unknown;
+    status?: { name: string; statusCategory?: { key: string } };
+    assignee?: { accountId: string; displayName: string; avatarUrls?: Record<string, string> } | null;
+    priority?: { name: string } | null;
+    issuetype?: { name: string } | null;
+    updated: string;
+    duedate?: string | null;
+  };
+}
+
+/** Jira Cloud pela REST v3 com e-mail + API token (Basic). */
+@Injectable()
+export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
+  readonly key = 'jira';
+  readonly name = 'Jira';
+  readonly description = 'A página Tarefas mostra as issues do Jira, issues citadas no chat viram cartões e os agentes consultam e criam issues (com aprovação).';
+  readonly icon = 'jira';
+  readonly configSchema: ReturnType<typeof buildSchema>;
+  readonly previewPattern = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/g;
+
+  constructor(
+    config: ConfigService<Env, true>,
+    private readonly redis: RedisService,
+  ) {
+    this.configSchema = buildSchema(config.get('NODE_ENV', { infer: true }) === 'production');
+    this.redisPrefix = config.get('REDIS_PREFIX', { infer: true });
+  }
+
+  private readonly redisPrefix: string;
+
+  async testConnection(cfg: JiraConfig) {
+    const me = await this.request<{ displayName: string }>(cfg, '/rest/api/3/myself');
+    return { ok: true, message: `Conectado como ${me.displayName}` };
+  }
+
+  readonly tasks = {
+    filters: ['mine', 'sprint', 'all'] as const satisfies TaskQuery['filter'][],
+    list: (cfg: JiraConfig, query: TaskQuery) => this.listTasks(cfg, query),
+    get: async (cfg: JiraConfig, key: string) => {
+      if (!ISSUE_KEY.test(key)) return null;
+      const issue = await this.cached(cfg, `issue:${key}`, () =>
+        this.request<JiraIssue | null>(cfg, `/rest/api/3/issue/${key}?fields=${FIELDS},description`, {}, true),
+      );
+      return issue ? this.toTask(cfg, issue, true) : null;
+    },
+  };
+
+  readonly tools: AgentTool<JiraConfig>[] = [
+    {
+      name: 'jira_search',
+      description: 'Procura issues no Jira por texto livre ou JQL. Devolve chave, título, status, responsável e link.',
+      requiresApproval: false,
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Texto livre para procurar no título e na descrição' },
+          jql: { type: 'string', description: 'JQL completo (opcional; substitui query)' },
+          max: { type: 'integer', minimum: 1, maximum: 20, description: 'Quantas issues (padrão 10)' },
+        },
+      },
+      run: async (cfg, args) => {
+        const max = Math.min(Number(args.max) || 10, 20);
+        const jql = typeof args.jql === 'string' && args.jql.trim() ? args.jql.trim() : this.jql(cfg, [this.textClause(str(args.query))]);
+        const issues = await this.search(cfg, jql, max);
+        return issues.map((i) => this.compact(cfg, i));
+      },
+    },
+    {
+      name: 'jira_get_issue',
+      description: 'Lê uma issue do Jira pela chave (ex.: NOW-123), com descrição.',
+      requiresApproval: false,
+      parameters: {
+        type: 'object',
+        properties: { key: { type: 'string', description: 'Chave da issue, ex.: NOW-123' } },
+        required: ['key'],
+      },
+      run: async (cfg, args) => {
+        const task = await this.tasks.get(cfg, str(args.key).toUpperCase());
+        if (!task) return { error: 'Issue não encontrada' };
+        return { ...task, description: task.description?.slice(0, 4000) ?? null };
+      },
+    },
+    {
+      name: 'jira_create_issue',
+      description: 'Cria uma issue no Jira. Uma pessoa precisa aprovar no chat antes de ela ser criada.',
+      requiresApproval: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          projectKey: { type: 'string', description: 'Chave do projeto, ex.: NOW' },
+          summary: { type: 'string', description: 'Título da issue' },
+          description: { type: 'string', description: 'Descrição em texto (critérios de aceite, contexto)' },
+          issueType: { type: 'string', description: 'Tipo: Task, Story, Bug… (padrão Task)' },
+        },
+        required: ['projectKey', 'summary'],
+      },
+      describe: (args) => `Criar ${str(args.issueType) || 'Task'} em ${str(args.projectKey)}: “${str(args.summary)}”`,
+      run: async (cfg, args) => {
+        const created = await this.request<{ key: string }>(cfg, '/rest/api/3/issue', {
+          method: 'POST',
+          body: JSON.stringify({
+            fields: {
+              project: { key: str(args.projectKey).toUpperCase() },
+              summary: str(args.summary).slice(0, 250),
+              issuetype: { name: str(args.issueType) || 'Task' },
+              ...(str(args.description) ? { description: textToAdf(str(args.description)) } : {}),
+            },
+          }),
+        });
+        return { key: created.key, url: this.browseUrl(cfg, created.key) };
+      },
+    },
+    {
+      name: 'jira_add_comment',
+      description: 'Comenta numa issue do Jira. Uma pessoa precisa aprovar no chat antes.',
+      requiresApproval: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: 'Chave da issue, ex.: NOW-123' },
+          body: { type: 'string', description: 'Texto do comentário' },
+        },
+        required: ['key', 'body'],
+      },
+      describe: (args) => `Comentar em ${str(args.key)}`,
+      run: async (cfg, args) => {
+        const key = str(args.key).toUpperCase();
+        if (!ISSUE_KEY.test(key)) throw new IntegrationError('Chave de issue inválida');
+        await this.request(cfg, `/rest/api/3/issue/${key}/comment`, {
+          method: 'POST',
+          body: JSON.stringify({ body: textToAdf(str(args.body)) }),
+        });
+        return { key, url: this.browseUrl(cfg, key) };
+      },
+    },
+  ];
+
+  private async listTasks(cfg: JiraConfig, query: TaskQuery): Promise<TaskDto[]> {
+    const clauses: string[] = [this.textClause(query.search ?? '')];
+    if (query.filter === 'mine') {
+      const accountId = await this.accountIdFor(cfg, query.userEmail);
+      if (!accountId) return [];
+      clauses.push(`assignee = "${accountId}"`);
+    }
+    if (query.filter === 'sprint') clauses.push('sprint in openSprints()');
+    const issues = await this.search(cfg, this.jql(cfg, clauses), 50);
+    return issues.map((i) => this.toTask(cfg, i, false));
+  }
+
+  /** JQL final: base (ou projetos) + filtros. O Jira recusa busca sem nenhuma restrição. */
+  private jql(cfg: JiraConfig, extra: string[]) {
+    const clauses = extra.filter(Boolean);
+    if (cfg.baseJql) clauses.unshift(`(${cfg.baseJql})`);
+    else if (cfg.projectKeys) clauses.unshift(`project in (${cfg.projectKeys.split(',').map((k) => k.trim()).join(', ')})`);
+    else if (clauses.length === 0) clauses.push('updated >= -90d');
+    return `${clauses.join(' AND ')} ORDER BY updated DESC`;
+  }
+
+  private textClause(raw: string) {
+    const text = raw.trim();
+    if (!text) return '';
+    if (ISSUE_KEY.test(text.toUpperCase())) return `key = ${text.toUpperCase()}`;
+    return `text ~ "${text.replace(/["\\]/g, ' ').slice(0, 100)}"`;
+  }
+
+  private search(cfg: JiraConfig, jql: string, max: number) {
+    const params = new URLSearchParams({ jql, maxResults: String(max), fields: FIELDS });
+    return this.cached(cfg, `search:${jql}:${max}`, async () => {
+      const res = await this.request<{ issues: JiraIssue[] }>(cfg, `/rest/api/3/search/jql?${params}`);
+      return res.issues ?? [];
+    });
+  }
+
+  private accountIdFor(cfg: JiraConfig, email: string) {
+    return this.cached(cfg, `account:${email}`, async () => {
+      const users = await this.request<{ accountId: string; emailAddress?: string }[]>(
+        cfg,
+        `/rest/api/3/user/search?query=${encodeURIComponent(email)}`,
+      );
+      const match = users.find((u) => u.emailAddress?.toLowerCase() === email.toLowerCase()) ?? (users.length === 1 ? users[0] : undefined);
+      return match?.accountId ?? null;
+    });
+  }
+
+  private toTask(cfg: JiraConfig, issue: JiraIssue, withDescription: boolean): TaskDto {
+    const f = issue.fields;
+    const category = f.status?.statusCategory?.key;
+    return {
+      id: issue.id,
+      key: issue.key,
+      title: f.summary,
+      description: withDescription ? adfToText(f.description) || null : undefined,
+      status: f.status?.name ?? '—',
+      statusCategory: category === 'done' ? 'done' : category === 'indeterminate' ? 'doing' : 'todo',
+      type: f.issuetype?.name ?? null,
+      priority: f.priority?.name ?? null,
+      assignee: f.assignee
+        ? { id: f.assignee.accountId, name: f.assignee.displayName, avatarUrl: f.assignee.avatarUrls?.['48x48'] ?? null }
+        : null,
+      url: this.browseUrl(cfg, issue.key),
+      dueAt: f.duedate ?? null,
+      updatedAt: f.updated,
+    };
+  }
+
+  private compact(cfg: JiraConfig, issue: JiraIssue) {
+    return {
+      key: issue.key,
+      title: issue.fields.summary,
+      status: issue.fields.status?.name,
+      assignee: issue.fields.assignee?.displayName ?? null,
+      url: this.browseUrl(cfg, issue.key),
+    };
+  }
+
+  private browseUrl(cfg: JiraConfig, key: string) {
+    return `${cfg.siteUrl.replace(/\/+$/, '')}/browse/${key}`;
+  }
+
+  /** Cache de 60 s por conta do Jira (as respostas dependem das permissões dela). */
+  private async cached<T>(cfg: JiraConfig, key: string, load: () => Promise<T>): Promise<T> {
+    const account = createHash('sha256').update(`${cfg.siteUrl}|${cfg.email}|${cfg.apiToken}`).digest('hex').slice(0, 16);
+    const redisKey = `${this.redisPrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
+    const hit = await this.redis.client.get(redisKey);
+    if (hit) return JSON.parse(hit) as T;
+    const value = await load();
+    await this.redis.client.set(redisKey, JSON.stringify(value), 'EX', CACHE_TTL_S);
+    return value;
+  }
+
+  private async request<T>(cfg: JiraConfig, path: string, init: RequestInit = {}, nullOn404 = false): Promise<T> {
+    const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString('base64');
+    let res: Response;
+    try {
+      res = await fetch(`${cfg.siteUrl.replace(/\/+$/, '')}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Basic ${auth}`,
+          Accept: 'application/json',
+          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      throw new IntegrationError(`Não consegui falar com o Jira: ${(e as Error).message}`);
+    }
+    if (res.status === 404 && nullOn404) return null as T;
+    if (res.status === 401 || res.status === 403) throw new IntegrationError('O Jira recusou as credenciais (e-mail ou API token).');
+    if (res.status === 429) {
+      throw new IntegrationError(`O Jira pediu para esperar ${res.headers.get('retry-after') ?? 'alguns'} segundos.`);
+    }
+    if (!res.ok) {
+      let detail = `Jira respondeu ${res.status}`;
+      try {
+        const body = (await res.json()) as { errorMessages?: string[]; errors?: Record<string, string> };
+        detail = [...(body.errorMessages ?? []), ...Object.values(body.errors ?? {})].join(' ') || detail;
+      } catch {
+        // corpo sem JSON
+      }
+      throw new IntegrationError(detail);
+    }
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
+  }
+}

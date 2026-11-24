@@ -1,0 +1,164 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { MemberRole } from '../generated/prisma/enums.js';
+import { TenantContext } from '../tenancy/tenant-context.js';
+import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
+import { ADMIN_ROLES, TenantRoles, TenantScoped } from '../tenancy/tenant.guard.js';
+import { InvitesService } from './invites.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+
+const roleSchema = z.enum(MemberRole);
+
+const inviteSchema = z.object({
+  email: z.string().trim().email(),
+  role: roleSchema.default('MEMBER'),
+});
+
+const updateMemberSchema = z.object({
+  role: roleSchema.optional(),
+  title: z.string().trim().max(60).nullable().optional(),
+});
+
+const memberSelect = {
+  id: true,
+  role: true,
+  title: true,
+  createdAt: true,
+  user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+} as const;
+
+@TenantScoped()
+@Controller()
+export class TeamController {
+  constructor(
+    private readonly db: TenantPrisma,
+    private readonly tenant: TenantContext,
+    private readonly invites: InvitesService,
+    private readonly realtime: RealtimeGateway,
+  ) {}
+
+  /** Quem está online agora (o socket mantém atualizado depois). */
+  @Get('presence')
+  async presence() {
+    return { online: await this.realtime.onlineUserIds(this.tenant.require().tenantId) };
+  }
+
+  /** A empresa atual e o papel de quem pergunta (usado pelo shell do front). */
+  @Get('workspace')
+  async workspace() {
+    const scope = this.tenant.require();
+    const membership = await this.db.client.membership.findUniqueOrThrow({
+      where: { id: scope.membershipId },
+      select: { role: true, title: true, tenant: { select: { id: true, name: true, slug: true } } },
+    });
+    return { tenant: membership.tenant, role: membership.role, title: membership.title };
+  }
+
+  @Get('team/members')
+  members() {
+    return this.db.client.membership.findMany({
+      where: { status: 'ACTIVE' },
+      select: memberSelect,
+      orderBy: { user: { name: 'asc' } },
+    });
+  }
+
+  @Patch('team/members/:id')
+  async updateMember(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: updateMemberSchema }) body: z.infer<typeof updateMemberSchema>,
+  ) {
+    const scope = this.tenant.require();
+    const target = await this.findMember(id);
+    const isSelf = target.id === scope.membershipId;
+    const isAdmin = ADMIN_ROLES.includes(scope.role);
+
+    if (body.role !== undefined) {
+      if (!isAdmin) throw new ForbiddenException('Só admins mudam papéis');
+      const touchesOwner = body.role === 'OWNER' || target.role === 'OWNER';
+      if (touchesOwner && scope.role !== 'OWNER') throw new ForbiddenException('Só o dono mexe no papel de dono');
+      if (target.role === 'OWNER' && body.role !== 'OWNER') await this.ensureAnotherOwner(target.id);
+    }
+    if (body.title !== undefined && !isSelf && !isAdmin) {
+      throw new ForbiddenException('Você só pode editar o seu próprio cargo');
+    }
+
+    return this.db.client.membership.update({
+      where: { id },
+      data: { role: body.role, title: body.title },
+      select: memberSelect,
+    });
+  }
+
+  @TenantRoles(...ADMIN_ROLES)
+  @Delete('team/members/:id')
+  @HttpCode(204)
+  async removeMember(@Param('id', ParseUUIDPipe) id: string) {
+    const scope = this.tenant.require();
+    const target = await this.findMember(id);
+    if (target.id === scope.membershipId) throw new BadRequestException('Você não pode remover a si mesmo');
+    if (target.role === 'OWNER') {
+      if (scope.role !== 'OWNER') throw new ForbiddenException('Só o dono remove outro dono');
+      await this.ensureAnotherOwner(target.id);
+    }
+    await this.db.client.membership.update({ where: { id }, data: { status: 'DISABLED' } });
+  }
+
+  @TenantRoles(...ADMIN_ROLES)
+  @Get('team/invites')
+  pendingInvites() {
+    return this.db.client.invite.findMany({
+      where: { acceptedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, email: true, role: true, expiresAt: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Cria o convite e devolve o link (é a única resposta que tem o link). */
+  @TenantRoles(...ADMIN_ROLES)
+  @Post('team/invites')
+  invite(@Body({ schema: inviteSchema }) body: z.infer<typeof inviteSchema>) {
+    const scope = this.tenant.require();
+    if (body.role === 'OWNER' && scope.role !== 'OWNER') {
+      throw new ForbiddenException('Só o dono convida outro dono');
+    }
+    return this.invites.create(scope.tenantId, body.email, body.role);
+  }
+
+  @TenantRoles(...ADMIN_ROLES)
+  @Delete('team/invites/:id')
+  @HttpCode(204)
+  async revokeInvite(@Param('id', ParseUUIDPipe) id: string) {
+    const { count } = await this.db.client.invite.deleteMany({ where: { id, acceptedAt: null } });
+    if (count === 0) throw new NotFoundException('Convite não encontrado');
+  }
+
+  private async findMember(id: string) {
+    const member = await this.db.client.membership.findFirst({
+      where: { id, status: 'ACTIVE' },
+      select: { id: true, role: true },
+    });
+    if (!member) throw new NotFoundException('Membro não encontrado');
+    return member;
+  }
+
+  private async ensureAnotherOwner(exceptId: string) {
+    const owners = await this.db.client.membership.count({
+      where: { role: 'OWNER', status: 'ACTIVE', id: { not: exceptId } },
+    });
+    if (owners === 0) throw new BadRequestException('A empresa precisa de pelo menos um dono');
+  }
+}

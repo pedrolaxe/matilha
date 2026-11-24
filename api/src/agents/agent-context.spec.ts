@@ -1,0 +1,91 @@
+import { AGENT_LIMITS, buildPrompt, linkMentions, renderMentions, type Directory } from './agent-context.js';
+
+const ANA = '11111111-1111-4111-8111-111111111111';
+const ANA_B = '22222222-2222-4222-8222-222222222222';
+const PO = '33333333-3333-4333-8333-333333333333';
+const QA = '44444444-4444-4444-8444-444444444444';
+const OFF = '55555555-5555-4555-8555-555555555555';
+
+const dir: Directory = {
+  users: new Map([
+    [ANA, { name: 'Ana', role: 'PO' }],
+    [ANA_B, { name: 'Ana Souza', role: 'DEV' }],
+  ]),
+  agents: new Map([
+    [PO, { name: 'PO IA', slug: 'po-ia', description: 'Refina histórias', isActive: true }],
+    [QA, { name: 'QA IA', slug: 'qa-ia', description: null, isActive: true }],
+    [OFF, { name: 'Velho', slug: 'velho', description: null, isActive: false }],
+  ]),
+};
+
+describe('linkMentions', () => {
+  it('troca @slug de agente e @Nome de pessoa por tokens, preferindo o nome mais longo', () => {
+    const out = linkMentions('Oi @Ana Souza, chama o @po-ia e o @QA-IA. Fala, @Ana!', dir);
+    expect(out.content).toBe(`Oi <@user:${ANA_B}>, chama o <@agent:${PO}> e o <@agent:${QA}>. Fala, <@user:${ANA}>!`);
+    expect(out.mentions).toEqual([
+      { type: 'user', id: ANA_B },
+      { type: 'agent', id: PO },
+      { type: 'agent', id: QA },
+      { type: 'user', id: ANA },
+    ]);
+  });
+
+  it('ignora código, e-mails, slugs maiores e agentes desativados', () => {
+    const text = 'Use `@po-ia` ou\n```\n@qa-ia\n```\nescreva para x@po-ia.com, @po-ia-2 e @velho';
+    const out = linkMentions(text, dir);
+    expect(out.content).toBe(text);
+    expect(out.mentions).toEqual([]);
+  });
+});
+
+describe('renderMentions', () => {
+  it('mostra nomes para o modelo', () => {
+    expect(renderMentions(`<@user:${ANA}> pediu ao <@agent:${QA}>`, dir)).toBe('@Ana pediu ao @qa-ia');
+  });
+});
+
+describe('buildPrompt', () => {
+  const agent = { id: PO, name: 'PO IA', slug: 'po-ia', systemPrompt: 'Você refina histórias.', canMentionAgents: true };
+
+  it('monta system, histórico com autores e respostas do próprio agente como assistant', () => {
+    const messages = buildPrompt({
+      agent,
+      tenantName: 'Studio',
+      where: 'no canal #produto',
+      directory: dir,
+      history: [
+        { authorType: 'USER', userId: ANA, agentId: null, content: `<@agent:${PO}> refina isso` },
+        { authorType: 'AGENT', userId: null, agentId: PO, content: 'Feito.' },
+        { authorType: 'AGENT', userId: null, agentId: QA, content: 'Casos de teste prontos.' },
+      ],
+    });
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain('Você refina histórias.');
+    expect(messages[0].content).toContain('@qa-ia: QA IA');
+    expect(messages[0].content).not.toContain('@velho');
+    expect(messages.slice(1)).toEqual([
+      { role: 'user', content: 'Ana (PO): @po-ia refina isso' },
+      { role: 'assistant', content: 'Feito.' },
+      { role: 'user', content: 'QA IA (@qa-ia, agente): Casos de teste prontos.' },
+    ]);
+  });
+
+  it('sem permissão para chamar agentes, não lista os outros', () => {
+    const [system] = buildPrompt({ agent: { ...agent, canMentionAgents: false }, tenantName: 'S', where: 'x', directory: dir, history: [] });
+    expect(system.content).toContain('Não chame outros agentes.');
+    expect(system.content).not.toContain('@qa-ia');
+  });
+
+  it('corta o histórico mais antigo acima do teto de caracteres', () => {
+    const big = 'x'.repeat(AGENT_LIMITS.historyChars / 2);
+    const messages = buildPrompt({
+      agent,
+      tenantName: 'S',
+      where: 'x',
+      directory: dir,
+      history: [1, 2, 3].map((n) => ({ authorType: 'USER' as const, userId: ANA, agentId: null, content: `${n}${big}` })),
+    });
+    expect(messages).toHaveLength(2);
+    expect(messages[1].content.startsWith('Ana (PO): 3')).toBe(true);
+  });
+});

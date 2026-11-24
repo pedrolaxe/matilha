@@ -1,0 +1,191 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { io, type Socket } from "socket.io-client";
+import { api, API_URL, getAccessToken, refreshAccessToken } from "@/lib/api";
+import { chatKeys, markMessageDeleted, patchMessageContent, upsertMessage } from "@/lib/chat-cache";
+import type { ChatMessage } from "@/lib/types";
+import { useWorkspace } from "./workspace-context";
+
+interface TypingEntry {
+  userId: string;
+  name: string;
+  parentId: string | null;
+  at: number;
+}
+
+interface RealtimeValue {
+  connected: boolean;
+  online: Set<string>;
+  /** Quem está digitando, por canal. */
+  typing: Record<string, TypingEntry[]>;
+  sendTyping: (channelId: string, parentId?: string | null) => void;
+  /** Canal aberto na tela: mensagens novas nele já contam como lidas. */
+  setActiveChannel: (channelId: string | null) => void;
+}
+
+const RealtimeContext = createContext<RealtimeValue | null>(null);
+const TYPING_TTL = 4000;
+
+export function RealtimeProvider({ children }: { children: React.ReactNode }) {
+  const { slug, me } = useWorkspace();
+  const queryClient = useQueryClient();
+  const socketRef = useRef<Socket | null>(null);
+  const activeChannel = useRef<string | null>(null);
+  const lastTypingSent = useRef(0);
+  const [connected, setConnected] = useState(false);
+  const [presence, setPresence] = useState<Map<string, boolean>>(new Map());
+  const [typing, setTyping] = useState<Record<string, TypingEntry[]>>({});
+
+  const initialPresence = useQuery({
+    queryKey: ["tenant", slug, "presence"],
+    queryFn: () => api<{ online: string[] }>("/presence", { tenant: slug }),
+    staleTime: Infinity,
+  });
+
+  const online = useMemo(() => {
+    const set = new Set(initialPresence.data?.online ?? []);
+    for (const [userId, isOnline] of presence) {
+      if (isOnline) set.add(userId);
+      else set.delete(userId);
+    }
+    set.add(me.user.id);
+    return set;
+  }, [initialPresence.data, presence, me.user.id]);
+
+  useEffect(() => {
+    const socket = io(new URL(API_URL).origin, {
+      transports: ["websocket"],
+      auth: (cb) => cb({ token: getAccessToken(), tenant: slug }),
+    });
+    socketRef.current = socket;
+    let authRetries = 0;
+
+    const markRead = debounce((channelId: string) => {
+      api(`/channels/${channelId}/read`, { method: "POST", tenant: slug })
+        .then(() => queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) }))
+        .catch(() => {});
+    }, 500);
+
+    socket.on("connect", () => {
+      authRetries = 0;
+      setConnected(true);
+      // Pode ter perdido eventos enquanto estava desconectado.
+      queryClient.invalidateQueries({ queryKey: ["tenant", slug] });
+    });
+    socket.on("disconnect", () => setConnected(false));
+
+    // O servidor recusa token vencido: renova e tenta de novo (poucas vezes).
+    socket.on("auth_error", async () => {
+      if (authRetries++ >= 3) return;
+      await refreshAccessToken();
+      setTimeout(() => socket.connect(), 500 * authRetries);
+    });
+
+    socket.on("message.created", (message: ChatMessage) => {
+      upsertMessage(queryClient, slug, message);
+      if (message.parentId) {
+        queryClient.invalidateQueries({ queryKey: chatKeys.threads(slug) });
+        return;
+      }
+      if (message.user?.id === me.user.id) return;
+      if (activeChannel.current === message.channelId && document.visibilityState === "visible") {
+        markRead(message.channelId);
+      } else {
+        queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
+      }
+      setTyping((t) => ({
+        ...t,
+        [message.channelId]: (t[message.channelId] ?? []).filter((e) => e.userId !== message.user?.id),
+      }));
+    });
+    socket.on("message.updated", (message: ChatMessage) => upsertMessage(queryClient, slug, message));
+    socket.on(
+      "message.delta",
+      (payload: { id: string; channelId: string; parentId: string | null; content: string; activity: string | null }) =>
+        patchMessageContent(queryClient, slug, payload)
+    );
+    socket.on("integrations.changed", () => {
+      queryClient.invalidateQueries({ queryKey: ["tenant", slug, "integrations"] });
+      queryClient.invalidateQueries({ queryKey: ["tenant", slug, "tasks"] });
+    });
+    socket.on("tasks.changed", () => queryClient.invalidateQueries({ queryKey: ["tenant", slug, "tasks"] }));
+    socket.on("agent.changed", () => queryClient.invalidateQueries({ queryKey: ["tenant", slug, "agents"] }));
+    socket.on("message.deleted", (payload: { id: string; channelId: string; parentId: string | null }) =>
+      markMessageDeleted(queryClient, slug, payload)
+    );
+    socket.on("channel.changed", (payload: { channelId?: string }) => {
+      queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
+      if (payload.channelId) queryClient.invalidateQueries({ queryKey: chatKeys.channel(slug, payload.channelId) });
+    });
+    socket.on("mention", () => {
+      queryClient.invalidateQueries({ queryKey: chatKeys.mentions(slug) });
+      queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
+    });
+    socket.on("presence", ({ userId, online: isOnline }: { userId: string; online: boolean }) =>
+      setPresence((p) => new Map(p).set(userId, isOnline))
+    );
+    socket.on("typing", (entry: Omit<TypingEntry, "at"> & { channelId: string }) =>
+      setTyping((t) => ({
+        ...t,
+        [entry.channelId]: [
+          ...(t[entry.channelId] ?? []).filter((e) => e.userId !== entry.userId),
+          { userId: entry.userId, name: entry.name, parentId: entry.parentId, at: Date.now() },
+        ],
+      }))
+    );
+
+    // Limpa quem parou de digitar.
+    const sweep = setInterval(() => {
+      setTyping((t) => {
+        const now = Date.now();
+        let changed = false;
+        const next: Record<string, TypingEntry[]> = {};
+        for (const [channelId, entries] of Object.entries(t)) {
+          const alive = entries.filter((e) => now - e.at < TYPING_TTL);
+          if (alive.length !== entries.length) changed = true;
+          if (alive.length) next[channelId] = alive;
+        }
+        return changed ? next : t;
+      });
+    }, 1000);
+
+    return () => {
+      clearInterval(sweep);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [slug, me.user.id, queryClient]);
+
+  const sendTyping = useCallback((channelId: string, parentId: string | null = null) => {
+    const now = Date.now();
+    if (now - lastTypingSent.current < 2000) return;
+    lastTypingSent.current = now;
+    socketRef.current?.emit("typing", { channelId, parentId });
+  }, []);
+
+  const setActiveChannel = useCallback((channelId: string | null) => {
+    activeChannel.current = channelId;
+  }, []);
+
+  const value = useMemo(
+    () => ({ connected, online, typing, sendTyping, setActiveChannel }),
+    [connected, online, typing, sendTyping, setActiveChannel]
+  );
+  return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
+}
+
+export function useRealtime() {
+  const value = useContext(RealtimeContext);
+  if (!value) throw new Error("useRealtime fora do RealtimeProvider");
+  return value;
+}
+
+function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return (...args: T) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}

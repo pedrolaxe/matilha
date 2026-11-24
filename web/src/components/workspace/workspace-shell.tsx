@@ -1,0 +1,57 @@
+"use client";
+
+import { useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { FullPageSpinner } from "@/app/root-redirect";
+import { api } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import type { Workspace } from "@/lib/types";
+import { AppSidebar } from "./app-sidebar";
+import { isAdminRole, WorkspaceProvider } from "./workspace-context";
+import { RealtimeProvider } from "./realtime-provider";
+
+/** Shell de uma empresa: exige sessão e membership, e monta a sidebar. */
+export function WorkspaceShell({ children }: { children: React.ReactNode }) {
+  const { tenant: slug } = useParams<{ tenant: string }>();
+  const { session } = useSession();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (session.status === "anonymous") router.replace("/login");
+  }, [session.status, router]);
+
+  const workspace = useQuery({
+    queryKey: ["tenant", slug, "workspace"],
+    queryFn: () => api<Workspace>("/workspace", { tenant: slug }),
+    enabled: session.status === "authenticated",
+  });
+
+  if (session.status !== "authenticated" || workspace.isPending) return <FullPageSpinner />;
+
+  if (workspace.isError) {
+    return (
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyTitle>Empresa indisponível</EmptyTitle>
+          <EmptyDescription>{workspace.error.message}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <WorkspaceProvider
+      value={{ slug, workspace: workspace.data, me: session, isAdmin: isAdminRole(workspace.data) }}
+    >
+      <RealtimeProvider>
+        <SidebarProvider className="h-svh">
+          <AppSidebar />
+          <SidebarInset className="min-h-0 min-w-0">{children}</SidebarInset>
+        </SidebarProvider>
+      </RealtimeProvider>
+    </WorkspaceProvider>
+  );
+}

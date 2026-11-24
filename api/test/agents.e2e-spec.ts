@@ -1,0 +1,320 @@
+import 'dotenv/config';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { App } from 'supertest/types.js';
+import { io, type Socket } from 'socket.io-client';
+import { AppModule } from './../src/app.module.js';
+import { configureApp } from './../src/app.setup.js';
+import { LlmClient, type ChatChunk, type ChatRequest } from './../src/llm/llm-client.js';
+import { PrismaService } from './../src/prisma/prisma.service.js';
+
+// Fase 3: agentes. O LLM é falso (responde conforme o @slug do agente no prompt),
+// então nada vai para o OpenRouter. Usa o seed do Studio 1001 e apaga o que criou.
+const TENANT = 'studio-1001';
+const PASSWORD = process.env.SEED_ADMIN_PASSWORD!;
+
+type Script = (req: ChatRequest) => string;
+const scripts = new Map<string, Script>();
+let slowMs = 0;
+
+class FakeLlm extends LlmClient {
+  readonly calls: ChatRequest[] = [];
+  async *stream(req: ChatRequest, signal: AbortSignal): AsyncIterable<ChatChunk> {
+    this.calls.push(req);
+    const slug = /\(@([a-z0-9-]+)\)/.exec(req.messages[0].content)?.[1] ?? '';
+    const text = (scripts.get(slug) ?? (() => `Resposta de @${slug}`))(req);
+    for (const word of text.split(/(?<= )/)) {
+      if (slowMs) await sleep(slowMs, undefined, { signal });
+      yield { type: 'delta', text: word };
+    }
+    yield { type: 'usage', usage: { promptTokens: 100, completionTokens: 20, costUsd: 0.0012 } };
+  }
+  listModels() {
+    return Promise.resolve([{ id: 'fake/model', name: 'Fake', contextLength: 1000, promptPrice: 1, completionPrice: 2 }]);
+  }
+}
+
+interface Msg {
+  id: string;
+  channelId: string;
+  content: string;
+  status: string;
+  agent: { id: string; slug: string } | null;
+}
+
+describe('Agentes (e2e)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  let http: ReturnType<typeof request>;
+  let baseUrl: string;
+  const llm = new FakeLlm();
+  const startedAt = new Date();
+  const tokens: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+  const channels: string[] = [];
+  const agents: string[] = [];
+  const sockets: Socket[] = [];
+  let savedConfig: Awaited<ReturnType<PrismaService['llmConfig']['findUnique']>>;
+
+  const as = (who: string) => ({
+    get: (path: string) => http.get(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT),
+    post: (path: string, body?: object) =>
+      http.post(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
+    patch: (path: string, body?: object) =>
+      http.patch(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
+    put: (path: string, body?: object) =>
+      http.put(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
+  });
+
+  function connect(who: string) {
+    const socket = io(baseUrl, { auth: { token: tokens[who], tenant: TENANT }, transports: ['websocket'] });
+    sockets.push(socket);
+    return new Promise<Socket>((resolve, reject) => {
+      socket.once('connect', () => setTimeout(() => resolve(socket), 150));
+      socket.once('connect_error', reject);
+    });
+  }
+
+  function next<T>(socket: Socket, event: string, match: (payload: T) => boolean = () => true, ms = 5000) {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`timeout esperando ${event}`)), ms);
+      const handler = (payload: T) => {
+        if (!match(payload)) return;
+        clearTimeout(timer);
+        socket.off(event, handler);
+        resolve(payload);
+      };
+      socket.on(event, handler);
+    });
+  }
+
+  /** Espera a fila esvaziar para o canal (nenhuma execução na fila ou rodando). */
+  async function settle(channelId: string) {
+    for (let i = 0; i < 100; i++) {
+      const busy = await prisma.agentRun.count({ where: { channelId, status: { in: ['QUEUED', 'RUNNING'] } } });
+      if (busy === 0) return;
+      await sleep(100);
+    }
+    throw new Error('execuções não terminaram');
+  }
+
+  async function privateChannel() {
+    const res = await as('pedro')
+      .post('/channels', { name: `e2e-ag-${Date.now().toString(36)}`, kind: 'PRIVATE' })
+      .expect(201);
+    channels.push(res.body.id);
+    return res.body.id as string;
+  }
+
+  async function newAgent(slug: string, extra: object = {}) {
+    const res = await as('pedro')
+      .post('/agents', {
+        name: `E2E ${slug}`,
+        slug,
+        color: '#a855f7',
+        systemPrompt: 'Agente de teste do e2e.',
+        model: 'fake/model',
+        ...extra,
+      })
+      .expect(201);
+    agents.push(res.body.id);
+    return res.body.id as string;
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(LlmClient)
+      .useValue(llm)
+      .compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.listen(0);
+    baseUrl = `http://127.0.0.1:${((app.getHttpServer() as unknown as import('node:net').Server).address() as AddressInfo).port}`;
+    prisma = app.get(PrismaService);
+    http = request(app.getHttpServer());
+
+    const emails = { pedro: process.env.SEED_ADMIN_EMAIL!, ana: 'ana.po@agent-central.local', bruno: 'bruno.dev@agent-central.local' };
+    for (const [who, email] of Object.entries(emails)) {
+      const res = await http.post('/api/auth/login').send({ email, password: PASSWORD }).expect(200);
+      tokens[who] = res.body.accessToken;
+    }
+    const tenant = await prisma.tenant.findUniqueOrThrow({ where: { slug: TENANT } });
+    ids.tenant = tenant.id;
+    savedConfig = await prisma.llmConfig.findUnique({ where: { tenantId: tenant.id } });
+    const list = await as('pedro').get('/agents').expect(200);
+    for (const a of list.body as { id: string; slug: string }[]) ids[a.slug] = a.id;
+  });
+
+  afterAll(async () => {
+    sockets.forEach((s) => s.disconnect());
+    scripts.clear();
+    await prisma.agentRun.deleteMany({
+      where: { tenantId: ids.tenant, createdAt: { gte: startedAt }, OR: [{ channelId: { in: channels } }, { agentId: { in: agents } }] },
+    });
+    await prisma.channel.deleteMany({ where: { id: { in: channels } } });
+    await prisma.agent.deleteMany({ where: { id: { in: agents } } });
+    await prisma.llmConfig.deleteMany({ where: { tenantId: ids.tenant } });
+    if (savedConfig) await prisma.llmConfig.create({ data: savedConfig });
+    await app.close();
+  });
+
+  it('configuração do OpenRouter: só admin troca, a chave nunca volta', async () => {
+    await as('ana').put('/agents/settings', { apiKey: 'sk-or-e2e-0000000000' }).expect(403);
+    const res = await as('pedro')
+      .put('/agents/settings', { apiKey: 'sk-or-e2e-0000000000', monthlyBudgetUsd: null })
+      .expect(200);
+    expect(res.body).toMatchObject({ hasOwnKey: true, keySource: 'tenant' });
+    expect(JSON.stringify(res.body)).not.toContain('sk-or');
+    const row = await prisma.llmConfig.findUniqueOrThrow({ where: { tenantId: ids.tenant } });
+    expect(row.openrouterKeyEnc).not.toContain('sk-or');
+
+    const models = await as('ana').get('/agents/models').expect(200);
+    expect(models.body[0].id).toBe('fake/model');
+  });
+
+  it('CRUD de agentes: admin cria e edita; slug repetido dá 409', async () => {
+    await as('ana').post('/agents', { name: 'X', color: '#000000', systemPrompt: 'qualquer coisa', model: 'a/b' }).expect(403);
+    const id = await newAgent('e2e-crud', { description: 'para testar' });
+    await as('pedro')
+      .post('/agents', { name: 'Outro', slug: 'e2e-crud', color: '#000000', systemPrompt: 'qualquer coisa', model: 'a/b' })
+      .expect(409);
+    const patched = await as('pedro').patch(`/agents/${id}`, { color: '#ef4444', isActive: false }).expect(200);
+    expect(patched.body).toMatchObject({ color: '#ef4444', isActive: false });
+
+    const visible = await as('ana').get('/agents').expect(200);
+    expect(visible.body.some((a: { id: string }) => a.id === id)).toBe(false);
+    const all = await as('pedro').get('/agents?all=1').expect(200);
+    expect(all.body.some((a: { id: string }) => a.id === id)).toBe(true);
+  });
+
+  it('@menção: o agente responde em streaming, com contexto, e registra uso', async () => {
+    const channelId = await privateChannel();
+    const socket = await connect('pedro');
+    scripts.set('po-ia', () => 'Critérios de aceite: 1) login com SSO; 2) erro claro.');
+
+    const created = next<Msg>(socket, 'message.created', (m) => m.channelId === channelId && m.agent?.slug === 'po-ia');
+    const delta = next<{ id: string; content: string }>(socket, 'message.delta', (d) => d.content.length > 0);
+    const done = next<Msg>(socket, 'message.updated', (m) => m.channelId === channelId && m.status === 'DONE' && !!m.agent);
+
+    const trigger = await as('pedro')
+      .post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> refina a história de login` })
+      .expect(201);
+
+    const first = await created;
+    expect(first.status).toBe('STREAMING');
+    expect((await delta).id).toBe(first.id);
+    const final = await done;
+    expect(final.id).toBe(first.id);
+    expect(final.content).toBe('Critérios de aceite: 1) login com SSO; 2) erro claro.');
+
+    const call = llm.calls.at(-1)!;
+    expect(call.model).toBe((await prisma.agent.findUniqueOrThrow({ where: { id: ids['po-ia'] } })).model);
+    expect(call.apiKey).toBe('sk-or-e2e-0000000000');
+    expect(call.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/^Pedro Laxe (.+): @po-ia refina a história de login$/) });
+
+    await settle(channelId);
+    const run = await prisma.agentRun.findFirstOrThrow({ where: { triggerMessageId: trigger.body.id } });
+    expect(run).toMatchObject({ status: 'DONE', depth: 0, messageId: first.id, promptTokens: 100, completionTokens: 20 });
+    expect(Number(run.costUsd)).toBeCloseTo(0.0012);
+  });
+
+  it('agente → agente: a menção na resposta aciona o outro, e a cadeia para na profundidade 5', async () => {
+    const channelId = await privateChannel();
+    scripts.set('po-ia', () => 'Pronto. @qa-ia, escreve os casos de teste?');
+    scripts.set('qa-ia', () => 'Casos de teste: CT1, CT2.');
+    const trigger = await as('pedro')
+      .post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> história nova` })
+      .expect(201);
+    await sleep(300);
+    await settle(channelId);
+    const runs = await prisma.agentRun.findMany({ where: { channelId }, orderBy: { depth: 'asc' }, include: { agent: true } });
+    expect(runs.map((r) => [r.agent.slug, r.depth, r.status])).toEqual([
+      ['po-ia', 0, 'DONE'],
+      ['qa-ia', 1, 'DONE'],
+    ]);
+    expect(runs[1].chainId).toBe(runs[0].chainId);
+    const poMsg = await prisma.message.findUniqueOrThrow({ where: { id: runs[0].messageId! } });
+    expect(poMsg.mentions).toEqual([{ type: 'agent', id: ids['qa-ia'] }]);
+    expect(trigger.body.id).toBe(runs[0].triggerMessageId);
+
+    // Dois agentes que sempre chamam um ao outro: 0..5 e para.
+    const ping = await newAgent('e2e-ping');
+    await newAgent('e2e-pong');
+    scripts.set('e2e-ping', () => 'bola com @e2e-pong');
+    scripts.set('e2e-pong', () => 'devolve para @e2e-ping');
+    const loopChannel = await privateChannel();
+    await as('pedro').post(`/channels/${loopChannel}/messages`, { content: `<@agent:${ping}> começa` }).expect(201);
+    for (let i = 0; i < 6; i++) {
+      await sleep(250);
+      await settle(loopChannel);
+    }
+    const chain = await prisma.agentRun.findMany({ where: { channelId: loopChannel }, orderBy: { depth: 'asc' } });
+    expect(chain.map((r) => r.depth)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(chain.every((r) => r.status === 'DONE')).toBe(true);
+  });
+
+  it('canal do agente: responde sem @ e é fechado para os outros', async () => {
+    const dm = await as('ana').post(`/agents/${ids['qa-ia']}/dm`).expect(200);
+    const again = await as('ana').post(`/agents/${ids['qa-ia']}/dm`).expect(200);
+    expect(again.body.id).toBe(dm.body.id);
+    const isNew = !(await prisma.agentRun.count({ where: { channelId: dm.body.id } }));
+    if (isNew) channels.push(dm.body.id);
+
+    const sidebar = await as('ana').get('/channels').expect(200);
+    expect(sidebar.body.agentDms.find((d: { id: string }) => d.id === dm.body.id)).toMatchObject({ agentId: ids['qa-ia'] });
+
+    scripts.set('qa-ia', (req) => `Recebi: ${req.messages.at(-1)!.content}`);
+    const socket = await connect('ana');
+    const done = next<Msg>(socket, 'message.updated', (m) => m.channelId === dm.body.id && m.status === 'DONE');
+    const msg = await as('ana').post(`/channels/${dm.body.id}/messages`, { content: 'me ajuda com o checkout' }).expect(201);
+    expect((await done).content).toBe('Recebi: Ana Souza (Product Owner): me ajuda com o checkout');
+    await settle(dm.body.id);
+    if (!isNew) {
+      // DM já existia no banco de dev: limpa só o que este teste criou.
+      await prisma.agentRun.deleteMany({ where: { triggerMessageId: msg.body.id } });
+      await prisma.message.deleteMany({ where: { channelId: dm.body.id, createdAt: { gte: startedAt } } });
+    }
+
+    await as('bruno').get(`/channels/${dm.body.id}/messages`).expect(404);
+  });
+
+  it('parar: interrompe a resposta em curso e cancela a cadeia', async () => {
+    const channelId = await privateChannel();
+    const socket = await connect('pedro');
+    slowMs = 80;
+    scripts.set('po-ia', () => Array.from({ length: 40 }, (_, i) => `palavra${i} `).join('') + '@qa-ia');
+    try {
+      const firstDelta = next<{ id: string }>(socket, 'message.delta', () => true);
+      const stopped = next<Msg>(socket, 'message.updated', (m) => m.channelId === channelId && m.status === 'DONE' && !!m.agent);
+      await as('pedro').post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> fala muito` }).expect(201);
+      const { id } = await firstDelta;
+      await as('bruno').post(`/messages/${id}/stop`).expect(404); // não está no canal privado
+      await as('pedro').post(`/messages/${id}/stop`).expect(204);
+      const final = await stopped;
+      expect(final.content).toMatch(/_\(parado\)_$/);
+      expect(final.content).not.toContain('palavra39');
+      await settle(channelId);
+      const runs = await prisma.agentRun.findMany({ where: { channelId } });
+      expect(runs.map((r) => r.status)).toEqual(['CANCELLED']); // o @qa-ia do fim nunca chegou a acionar
+    } finally {
+      slowMs = 0;
+    }
+  });
+
+  it('orçamento estourado: o agente avisa em vez de chamar o modelo', async () => {
+    await as('pedro').put('/agents/settings', { monthlyBudgetUsd: 0 }).expect(200);
+    const channelId = await privateChannel();
+    const socket = await connect('pedro');
+    const calls = llm.calls.length;
+    const notice = next<Msg>(socket, 'message.updated', (m) => m.channelId === channelId && m.status === 'ERROR');
+    await as('pedro').post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> oi` }).expect(201);
+    expect((await notice).content).toContain('orçamento mensal');
+    expect(llm.calls.length).toBe(calls);
+    await settle(channelId);
+    const usage = await as('pedro').get('/agents/settings').expect(200);
+    expect(usage.body).toMatchObject({ effectiveBudgetUsd: 0 });
+  });
+});

@@ -1,0 +1,299 @@
+export type MemberRole = "OWNER" | "ADMIN" | "TECH_LEAD" | "PO" | "DEV" | "QA" | "MEMBER";
+
+export const ROLE_LABEL: Record<MemberRole, string> = {
+  OWNER: "Dono",
+  ADMIN: "Admin",
+  TECH_LEAD: "Tech Lead",
+  PO: "PO",
+  DEV: "Dev",
+  QA: "QA",
+  MEMBER: "Membro",
+};
+
+export const ROLES = Object.keys(ROLE_LABEL) as MemberRole[];
+export const ADMIN_ROLES: MemberRole[] = ["OWNER", "ADMIN"];
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  isSuperAdmin: boolean;
+}
+
+export interface TenantRef {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface Membership {
+  role: MemberRole;
+  title: string | null;
+  tenant: TenantRef;
+}
+
+export interface Me {
+  user: User;
+  memberships: Membership[];
+}
+
+export interface Workspace {
+  tenant: TenantRef;
+  role: MemberRole;
+  title: string | null;
+}
+
+export interface TeamMember {
+  id: string;
+  role: MemberRole;
+  title: string | null;
+  createdAt: string;
+  user: Pick<User, "id" | "name" | "email" | "avatarUrl">;
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: MemberRole;
+  expiresAt: string;
+  createdAt: string;
+  link?: string;
+}
+
+export interface Channel {
+  id: string;
+  name: string;
+  topic: string | null;
+  kind: "PUBLIC" | "PRIVATE";
+  sectionId: string | null;
+  lastMessageAt: string | null;
+  unread: number;
+  mentions: number;
+}
+
+export interface UserBrief {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface DirectMessage {
+  id: string;
+  members: UserBrief[];
+  lastMessageAt: string | null;
+  unread: number;
+  mentions: number;
+}
+
+export interface AgentDirectMessage {
+  id: string;
+  agentId: string;
+  lastMessageAt: string | null;
+  unread: number;
+  mentions: number;
+}
+
+export interface Sidebar {
+  sections: ChannelSection[];
+  channels: Channel[];
+  dms: DirectMessage[];
+  agentDms: AgentDirectMessage[];
+}
+
+export interface ChannelDetail {
+  id: string;
+  name: string | null;
+  topic: string | null;
+  kind: "PUBLIC" | "PRIVATE" | "DM" | "AGENT_DM";
+  sectionId: string | null;
+  createdById: string | null;
+  isMember: boolean;
+  members: UserBrief[];
+}
+
+export interface BrowseChannel {
+  id: string;
+  name: string;
+  topic: string | null;
+  memberCount: number;
+  joined: boolean;
+}
+
+export interface Mention {
+  type: "user" | "agent";
+  id: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  channelId: string;
+  parentId: string | null;
+  authorType: "USER" | "AGENT" | "SYSTEM";
+  user: UserBrief | null;
+  agent: { id: string; name: string; slug: string; color: string; avatarUrl: string | null } | null;
+  content: string;
+  mentions: Mention[];
+  status: "DONE" | "STREAMING" | "ERROR";
+  replyCount: number;
+  lastReplyAt: string | null;
+  editedAt: string | null;
+  deleted: boolean;
+  createdAt: string;
+  reactions: { emoji: string; userIds: string[] }[];
+  approvals: ToolApproval[];
+  /** Só no cliente: o que o agente está fazendo agora ("Procurando no Jira…"). */
+  activity?: string | null;
+}
+
+export interface ToolApproval {
+  id: string;
+  integration: string;
+  tool: string;
+  summary: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "FAILED";
+  result: { key?: string; url?: string } | null;
+  error: string | null;
+  requestedForId: string | null;
+  decidedById: string | null;
+  decidedAt: string | null;
+}
+
+export interface MessagePage {
+  messages: ChatMessage[];
+  hasMore: boolean;
+}
+
+export interface ThreadData {
+  parent: ChatMessage;
+  replies: ChatMessage[];
+}
+
+export type MessageWithChannel = ChatMessage & { channel: { id: string; name: string | null; kind: ChannelDetail["kind"] } };
+
+export interface ChannelSection {
+  id: string;
+  name: string;
+  order: number;
+}
+
+export interface Agent {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  color: string;
+  avatarUrl: string | null;
+  model: string;
+  isActive: boolean;
+  canMentionAgents: boolean;
+  tools: string[];
+}
+
+export interface AgentDetail extends Agent {
+  systemPrompt: string;
+  temperature: number;
+  maxTokens: number;
+  createdAt: string;
+  usage: { runs: number; promptTokens: number; completionTokens: number; costUsd: number; errors: number };
+}
+
+export interface AgentUsage {
+  agentId: string;
+  runs: number;
+  tokens: number;
+  costUsd: number;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  contextLength: number | null;
+  /** USD por milhão de tokens. */
+  promptPrice: number | null;
+  completionPrice: number | null;
+}
+
+export interface LlmSettings {
+  hasOwnKey: boolean;
+  keySource: "tenant" | "platform" | "env" | null;
+  defaultModel: string | null;
+  monthlyBudgetUsd: number | null;
+  effectiveModel: string;
+  effectiveBudgetUsd: number | null;
+  spentThisMonthUsd: number;
+}
+
+export interface PlatformLlmSettings {
+  hasKey: boolean;
+  envKey: boolean;
+  defaultModel: string | null;
+  monthlyBudgetUsd: number | null;
+}
+
+export interface TenantUsage {
+  tenantId: string;
+  runs: number;
+  costUsd: number;
+  tokens: number;
+}
+
+export interface AdminTenant {
+  id: string;
+  name: string;
+  slug: string;
+  status: "ACTIVE" | "SUSPENDED";
+  createdAt: string;
+  _count: { memberships: number; agents: number };
+}
+
+export interface CreatedTenant {
+  tenant: AdminTenant;
+  owner: { email: string; status: "added" | "invited"; link?: string };
+}
+
+export interface JsonSchemaField {
+  type?: string;
+  title?: string;
+  description?: string;
+  placeholder?: string;
+  format?: string;
+  secret?: boolean;
+  widget?: "textarea";
+}
+
+export interface Integration {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  schema: { properties?: Record<string, JsonSchemaField>; required?: string[] };
+  capabilities: { tasks: boolean; tools: { name: string; description: string; requiresApproval: boolean }[] };
+  enabled: boolean;
+  configured: boolean;
+  values: Record<string, unknown>;
+  secretsSet: string[];
+  updatedAt: string | null;
+}
+
+export type TaskFilter = "mine" | "sprint" | "all";
+
+export interface Task {
+  id: string;
+  key: string | null;
+  title: string;
+  description?: string | null;
+  status: string;
+  statusCategory: "todo" | "doing" | "done";
+  type?: string | null;
+  priority?: string | null;
+  assignee: { id?: string; name: string; avatarUrl?: string | null } | null;
+  url: string | null;
+  dueAt?: string | null;
+  updatedAt: string;
+}
+
+export interface TasksResult {
+  provider: { key: string; name: string; filters: TaskFilter[]; editable: boolean };
+  tasks: Task[];
+}

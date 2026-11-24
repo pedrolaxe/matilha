@@ -1,0 +1,139 @@
+import type { ChatMessage } from '../llm/llm-client.js';
+import type { Mention } from '../messages/message.mapper.js';
+
+/** Limites contra loop e custo (PLANO.md, seção 5). */
+export const AGENT_LIMITS = {
+  /** Saltos agente → agente numa cadeia (a mensagem da pessoa é a profundidade 0). */
+  maxDepth: 5,
+  /** Execuções por canal na janela abaixo. */
+  runsPerChannel: 20,
+  windowMs: 10 * 60 * 1000,
+  /** Mensagens de histórico mandadas ao modelo e teto de caracteres. */
+  historyMessages: 20,
+  historyChars: 24_000,
+} as const;
+
+export interface Directory {
+  users: Map<string, { name: string; role?: string }>;
+  agents: Map<string, { name: string; slug: string; description: string | null; isActive: boolean }>;
+}
+
+export interface HistoryMessage {
+  authorType: 'USER' | 'AGENT' | 'SYSTEM';
+  userId: string | null;
+  agentId: string | null;
+  content: string;
+}
+
+export interface PromptInput {
+  agent: { id: string; name: string; slug: string; systemPrompt: string; canMentionAgents: boolean };
+  tenantName: string;
+  where: string;
+  directory: Directory;
+  history: HistoryMessage[];
+}
+
+const TOKEN_RE = /<@(user|agent):([0-9a-f-]{36})>/g;
+
+/** `<@user:id>` → `@Nome`, `<@agent:id>` → `@slug`: o modelo lê nomes, não ids. */
+export function renderMentions(content: string, dir: Directory) {
+  return content.replace(TOKEN_RE, (raw, type: string, id: string) => {
+    if (type === 'agent') {
+      const agent = dir.agents.get(id);
+      return agent ? `@${agent.slug}` : raw;
+    }
+    const user = dir.users.get(id);
+    return user ? `@${user.name}` : raw;
+  });
+}
+
+/**
+ * O caminho de volta: no texto do modelo, `@slug` de agente e `@Nome Completo`
+ * de pessoa viram tokens, para o front desenhar o chip e o gatilho funcionar.
+ * Ignora o que estiver dentro de blocos de código.
+ */
+export function linkMentions(text: string, dir: Directory): { content: string; mentions: Mention[] } {
+  const targets: { label: string; token: string; mention: Mention }[] = [];
+  for (const [id, a] of dir.agents) {
+    if (a.isActive) targets.push({ label: a.slug, token: `<@agent:${id}>`, mention: { type: 'agent', id } });
+  }
+  for (const [id, u] of dir.users) targets.push({ label: u.name, token: `<@user:${id}>`, mention: { type: 'user', id } });
+  targets.sort((a, b) => b.label.length - a.label.length); // "@Ana Souza" antes de "@Ana"
+
+  const mentions = new Map<string, Mention>();
+  const content = splitCode(text)
+    .map(({ code, part }) => {
+      if (code || targets.length === 0) return part;
+      const pattern = new RegExp(`(^|[^\\w@])@(${targets.map((t) => escapeRe(t.label)).join('|')})(?![\\w-])`, 'giu');
+      return part.replace(pattern, (_m, lead: string, label: string) => {
+        const target = targets.find((t) => t.label.toLowerCase() === label.toLowerCase())!;
+        mentions.set(target.token, target.mention);
+        return `${lead}${target.token}`;
+      });
+    })
+    .join('');
+  return { content, mentions: [...mentions.values()] };
+}
+
+/** Mensagens para o chat.completions: system + histórico, cortando o mais antigo se passar do teto. */
+export function buildPrompt(input: PromptInput): ChatMessage[] {
+  const { agent, directory: dir } = input;
+  const people = [...dir.users.values()].map((u) => (u.role ? `${u.name} (${u.role})` : u.name)).join(', ');
+  const others = [...dir.agents.entries()]
+    .filter(([id, a]) => id !== agent.id && a.isActive)
+    .map(([, a]) => `- @${a.slug}: ${a.name}${a.description ? ` — ${a.description}` : ''}`);
+
+  const system = [
+    agent.systemPrompt.trim(),
+    '',
+    '---',
+    `Você é ${agent.name} (@${agent.slug}), um agente de IA no Agent Central da empresa ${input.tenantName}.`,
+    `Esta conversa acontece ${input.where}.`,
+    people && `Pessoas da equipe: ${people}. Para chamar alguém, escreva @Nome Completo.`,
+    agent.canMentionAgents && others.length
+      ? `Outros agentes, que você aciona escrevendo @slug na resposta (só quando precisar deles de verdade):\n${others.join('\n')}`
+      : 'Não chame outros agentes.',
+    'As mensagens da conversa chegam como "Autor: texto". Responda só com o seu texto, em markdown, sem prefixar seu nome.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const turns: ChatMessage[] = input.history.map((m) => {
+    if (m.agentId === agent.id) return { role: 'assistant', content: renderMentions(m.content, dir) };
+    return { role: 'user', content: `${authorLabel(m, dir)}: ${renderMentions(m.content, dir)}` };
+  });
+
+  let total = turns.reduce((n, t) => n + t.content.length, 0);
+  while (turns.length > 1 && total > AGENT_LIMITS.historyChars) total -= turns.shift()!.content.length;
+  return [{ role: 'system', content: system }, ...turns];
+}
+
+function authorLabel(m: HistoryMessage, dir: Directory) {
+  if (m.agentId) {
+    const a = dir.agents.get(m.agentId);
+    return a ? `${a.name} (@${a.slug}, agente)` : 'Agente';
+  }
+  if (m.userId) {
+    const u = dir.users.get(m.userId);
+    return u ? (u.role ? `${u.name} (${u.role})` : u.name) : 'Pessoa';
+  }
+  return 'Sistema';
+}
+
+/** Separa trechos de código (``` e `inline`) do texto normal. */
+function splitCode(text: string) {
+  const parts: { code: boolean; part: string }[] = [];
+  const re = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) parts.push({ code: false, part: text.slice(last, m.index) });
+    parts.push({ code: true, part: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push({ code: false, part: text.slice(last) });
+  return parts;
+}
+
+function escapeRe(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

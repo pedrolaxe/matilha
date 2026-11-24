@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.next/
+*.tsbuildinfo
+
+# segredos locais
+.env
+.env.local
+.env.*.local
+
+# cliente Prisma gerado (pnpm install roda prisma generate)
+api/src/generated/
+
+.DS_Store
+.claude/settings.local.json
