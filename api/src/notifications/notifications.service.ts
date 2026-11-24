@@ -156,15 +156,30 @@ export class NotificationsService implements OnModuleInit {
     await this.createAndEmit(tenantId, [{ userId, type: 'APPROVAL' }], { messageId: message.id, channelId: message.channelId });
   }
 
+  /**
+   * Só o que a pessoa ainda pode ler: a prévia é lida da mensagem na hora, então
+   * quem saiu de um canal privado (ou teve o canal arquivado) não vê mais nada dele.
+   */
+  private readable(tenantId: string, userId: string) {
+    return {
+      tenantId,
+      userId,
+      message: {
+        channel: { archivedAt: null, OR: [{ kind: 'PUBLIC' as const }, { members: { some: { userId } } }] },
+      },
+    };
+  }
+
   async list(tenantId: string, userId: string) {
+    const where = this.readable(tenantId, userId);
     const [rows, unread] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { tenantId, userId },
+        where,
         select: notificationSelect,
         orderBy: { createdAt: 'desc' },
         take: LIST_LIMIT,
       }),
-      this.prisma.notification.count({ where: { tenantId, userId, readAt: null } }),
+      this.prisma.notification.count({ where: { ...where, readAt: null } }),
     ]);
     return { unread, items: rows.map(toDto) };
   }
@@ -176,6 +191,12 @@ export class NotificationsService implements OnModuleInit {
       data: { readAt: new Date() },
     });
     this.realtime.emitToUsers(tenantId, [userId], 'notifications.changed', {});
+  }
+
+  /** Saiu do canal: as notificações dele não fazem mais sentido. */
+  async forgetChannel(tenantId: string, userId: string, channelId: string) {
+    const { count } = await this.prisma.notification.deleteMany({ where: { tenantId, userId, channelId } });
+    if (count) this.realtime.emitToUsers(tenantId, [userId], 'notifications.changed', {});
   }
 
   /** Abriu o canal: o que é do canal (fora threads) já foi visto. */

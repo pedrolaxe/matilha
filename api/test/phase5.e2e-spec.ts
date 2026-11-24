@@ -177,6 +177,33 @@ describe('Fase 5 (e2e)', () => {
       expect(res.body.unread).toBe(0);
     });
 
+    it('quem sai do canal privado não vê mais as notificações nem a prévia dele', async () => {
+      const room = await as('pedro')
+        .post('/channels', { name: `${MARK}-saida`, kind: 'PRIVATE', memberIds: [ids.bruno] })
+        .expect(201);
+      createdChannels.push(room.body.id);
+      const msg = await send('pedro', room.body.id, `<@user:${ids.bruno}> segredo antes de sair ${MARK}`);
+      expect(await notificationsOf('bruno', msg.id)).toHaveLength(1);
+
+      await as('bruno').post(`/channels/${room.body.id}/leave`).expect(204);
+      const list = await as('bruno').get('/notifications').expect(200);
+      expect(list.body.items.map((n: { message: { id: string } }) => n.message.id)).not.toContain(msg.id);
+      expect(JSON.stringify(list.body)).not.toContain('segredo antes de sair');
+    });
+
+    it('notificação de canal em que a pessoa não está mais some da lista mesmo sem apagar', async () => {
+      const room = await as('pedro')
+        .post('/channels', { name: `${MARK}-removido`, kind: 'PRIVATE', memberIds: [ids.bruno] })
+        .expect(201);
+      createdChannels.push(room.body.id);
+      const msg = await send('pedro', room.body.id, `<@user:${ids.bruno}> outro segredo ${MARK}`);
+      expect(await notificationsOf('bruno', msg.id)).toHaveLength(1);
+      // Remoção direta (sem passar pelo "sair"): o filtro da listagem ainda esconde.
+      await prisma.channelMember.deleteMany({ where: { channelId: room.body.id, userId: ids.bruno } });
+      const list = await as('bruno').get('/notifications').expect(200);
+      expect(list.body.items.map((n: { message: { id: string } }) => n.message.id)).not.toContain(msg.id);
+    });
+
     it('não dá para escolher aviso de canal em que não está', async () => {
       await as('bruno').patch(`/channels/${ids.private}/notifications`, { level: 'ALL' }).expect(403);
     });

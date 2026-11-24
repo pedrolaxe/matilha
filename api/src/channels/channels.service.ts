@@ -263,6 +263,7 @@ export class ChannelsService {
     if (channel.kind === 'DM') throw new BadRequestException('Não dá para sair de uma conversa direta');
     const { userId, tenantId } = this.tenant.require();
     await this.prisma.channelMember.deleteMany({ where: { channelId, userId } });
+    await this.notifications.forgetChannel(tenantId, userId, channelId);
     this.realtime.leaveChannel(tenantId, [userId], channelId);
     this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
   }

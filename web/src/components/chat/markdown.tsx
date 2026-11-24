@@ -36,7 +36,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content }: { content: s
                 <span
                   className={cn(
                     "rounded px-0.5 font-medium",
-                    isMe ? "bg-amber-500/20 text-amber-200" : "bg-sidebar-primary/20 text-sidebar-primary-foreground"
+                    isMe ? "bg-primary text-primary-foreground" : "bg-primary/15 text-primary"
                   )}
                   style={entry?.color ? { backgroundColor: `${entry.color}33`, color: entry.color } : undefined}
                 >

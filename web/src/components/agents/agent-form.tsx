@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AgentAvatar } from "@/components/avatars";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent, AgentDetail, Integration } from "@/lib/types";
+import type { AgentTemplate } from "./agent-templates";
 import { ModelPicker } from "./model-picker";
 
 /** Paleta das cores dos agentes: todas legíveis sobre o fundo escuro. */
@@ -35,7 +36,7 @@ export const AGENT_COLORS = [
   "#d946ef",
 ];
 
-function toSlug(name: string) {
+export function toSlug(name: string) {
   return name
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
@@ -60,24 +61,33 @@ type FormState = {
 };
 
 /** Criar ou editar um agente (só admin). */
-export function AgentForm({ agent, defaultModel }: { agent?: AgentDetail; defaultModel: string }) {
+export function AgentForm({
+  agent,
+  defaultModel,
+  template,
+}: {
+  agent?: AgentDetail;
+  defaultModel: string;
+  /** Novo agente a partir de um modelo pronto (o formulário já vem preenchido). */
+  template?: AgentTemplate;
+}) {
   const { slug: tenant } = useWorkspace();
   const call = useTenantApi();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [slugTouched, setSlugTouched] = useState(Boolean(agent));
   const [form, setForm] = useState<FormState>(() => ({
-    name: agent?.name ?? "",
-    slug: agent?.slug ?? "",
-    description: agent?.description ?? "",
-    color: agent?.color ?? AGENT_COLORS[4],
-    systemPrompt: agent?.systemPrompt ?? "",
+    name: agent?.name ?? template?.name ?? "",
+    slug: agent?.slug ?? toSlug(template?.name ?? ""),
+    description: agent?.description ?? template?.description ?? "",
+    color: agent?.color ?? template?.color ?? AGENT_COLORS[4],
+    systemPrompt: agent?.systemPrompt ?? template?.systemPrompt ?? "",
     model: agent?.model ?? defaultModel,
-    temperature: String(agent?.temperature ?? 0.7),
-    maxTokens: String(agent?.maxTokens ?? 1024),
-    canMentionAgents: agent?.canMentionAgents ?? true,
+    temperature: String(agent?.temperature ?? template?.temperature ?? 0.7),
+    maxTokens: String(agent?.maxTokens ?? template?.maxTokens ?? 1024),
+    canMentionAgents: agent?.canMentionAgents ?? template?.canMentionAgents ?? true,
     isActive: agent?.isActive ?? true,
-    tools: agent?.tools ?? ["jira"],
+    tools: agent?.tools ?? template?.tools ?? ["jira"],
   }));
   const integrations = useTenantQuery<Integration[]>(["integrations"], "/integrations");
   const withTools = (integrations.data ?? []).filter((i) => i.capabilities.tools.length > 0);
