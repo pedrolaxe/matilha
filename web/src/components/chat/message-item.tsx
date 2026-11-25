@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDirectory } from "./directory";
 import { ApprovalCard } from "./approval-card";
+import { useConfirm } from "@/components/confirm-dialog";
 import { EmojiPicker } from "./emoji-picker";
 import { IssuePreviews } from "./issue-previews";
 import { ChatMarkdown } from "./markdown";
@@ -46,6 +47,7 @@ export const MessageItem = memo(function MessageItem({
   const { me, isAdmin, slug } = useWorkspace();
   const call = useTenantApi();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const directory = useDirectory();
   const [editing, setEditing] = useState(false);
 
@@ -210,36 +212,45 @@ export const MessageItem = memo(function MessageItem({
       </MessageContent>
 
       {!editing && (
-        <div className="absolute -top-3 right-4 hidden items-center rounded-md border bg-popover p-0.5 shadow-sm group-hover/row:flex has-data-[popup-open]:flex">
-          <EmojiPicker
-            onPick={(emoji) => react.mutate(emoji)}
-            trigger={
-              <Button variant="ghost" size="icon-xs" aria-label="Reagir">
-                <SmilePlusIcon />
-              </Button>
-            }
-          />
+        // Dentro da linha (top-0.5), não acima dela: cada item da lista tem content-visibility:auto,
+        // que recorta o que passa da borda (com -top-3 a barra perdia o topo).
+        <div className="absolute top-0.5 right-3 z-10 hidden items-center rounded-md border bg-popover p-0.5 shadow-sm group-hover/row:flex has-data-[popup-open]:flex">
+          <Tooltip>
+            <EmojiPicker
+              onPick={(emoji) => react.mutate(emoji)}
+              trigger={
+                <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label="Reagir" />}>
+                  <SmilePlusIcon />
+                </TooltipTrigger>
+              }
+            />
+            <TooltipContent>Reagir</TooltipContent>
+          </Tooltip>
           {!inThread && onOpenThread && (
-            <Button variant="ghost" size="icon-xs" aria-label="Responder na thread" onClick={() => onOpenThread(message.id)}>
+            <ActionButton label="Responder na thread" onClick={() => onOpenThread(message.id)}>
               <MessageSquareTextIcon />
-            </Button>
+            </ActionButton>
           )}
           {isMine && (
-            <Button variant="ghost" size="icon-xs" aria-label="Editar" onClick={() => setEditing(true)}>
+            <ActionButton label="Editar" onClick={() => setEditing(true)}>
               <PencilIcon />
-            </Button>
+            </ActionButton>
           )}
           {(isMine || isAdmin) && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Apagar"
-              onClick={() => {
-                if (window.confirm("Apagar esta mensagem?")) remove.mutate();
+            <ActionButton
+              label="Apagar"
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Apagar esta mensagem?",
+                  description: "Ela some da conversa para todo mundo. Não dá para desfazer.",
+                  confirmLabel: "Apagar",
+                  destructive: true,
+                });
+                if (ok) remove.mutate();
               }}
             >
               <TrashIcon />
-            </Button>
+            </ActionButton>
           )}
         </div>
       )}
@@ -282,5 +293,17 @@ function EditBox({
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Botão da barra de ações da mensagem, com o nome no tooltip (e no aria-label). */
+function ActionButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} onClick={onClick} />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }

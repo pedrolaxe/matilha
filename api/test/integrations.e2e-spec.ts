@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import { readFile, rm } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
@@ -10,12 +12,17 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { LlmClient, type ChatChunk, type ChatRequest } from './../src/llm/llm-client.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { JiraPlugin } from './../src/integrations/jira/jira.plugin.js';
 
 // Fase 4: integrações, Jira, tarefas e ferramentas dos agentes com aprovação.
 // O Jira é um servidor HTTP falso aqui mesmo; o LLM também é falso.
 const TENANT = 'studio-1001';
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD!;
 const TOKEN = 'jira-token-e2e-123456';
+// Token com escopos: só vale pelo gateway (JIRA_GATEWAY_URL no vitest.config.e2e.ts).
+const SCOPED_TOKEN = 'jira-scoped-e2e-654321';
+const CLOUD_ID = '11111111-2222-3333-4444-555555555555';
+const GATEWAY_PORT = 4198;
 
 interface JiraCall {
   method: string;
@@ -49,13 +56,22 @@ function fakeJira(calls: JiraCall[]) {
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       const url = new URL(req.url!, 'http://x');
-      calls.push({ method: req.method!, path: url.pathname + url.search, auth: req.headers.authorization, body: raw ? JSON.parse(raw) : null });
+      const prefix = `/ex/jira/${CLOUD_ID}`;
+      const viaGateway = url.pathname.startsWith(prefix);
+      if (viaGateway) url.pathname = url.pathname.slice(prefix.length);
+      calls.push({ method: req.method!, path: (viaGateway ? 'gw:' : '') + url.pathname + url.search, auth: req.headers.authorization, body: raw ? JSON.parse(raw) : null });
       const send = (status: number, body?: unknown) => {
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(body === undefined ? '' : JSON.stringify(body));
       };
-      const expected = `Basic ${Buffer.from(`pedro@empresa.com:${TOKEN}`).toString('base64')}`;
-      if (req.headers.authorization !== expected) return send(401, { errorMessages: ['Unauthorized'] });
+      if (url.pathname === '/_edge/tenant_info') return send(200, { cloudId: CLOUD_ID });
+      const basic = (token: string) => `Basic ${Buffer.from(`pedro@empresa.com:${token}`).toString('base64')}`;
+      const allowed = [basic(TOKEN), ...(viaGateway ? [basic(SCOPED_TOKEN)] : [])];
+      if (!allowed.includes(req.headers.authorization ?? '')) {
+        // Como o Jira Cloud: credencial que o site não aceita vira anônimo, e a busca anônima não acha nada.
+        if (url.pathname === '/rest/api/3/search/jql') return send(200, { issues: [] });
+        return send(401, { errorMessages: ['Unauthorized'] });
+      }
 
       if (url.pathname === '/rest/api/3/myself') return send(200, { displayName: 'Pedro no Jira' });
       if (url.pathname === '/rest/api/3/user/search') return send(200, [{ accountId: 'acc-pedro', emailAddress: url.searchParams.get('query') }]);
@@ -100,6 +116,7 @@ describe('Integrações e tarefas (e2e)', () => {
   let http: ReturnType<typeof request>;
   let jira: Server;
   let jiraUrl: string;
+  let gateway: Server;
   const jiraCalls: JiraCall[] = [];
   const llm = new ToolLlm();
   const startedAt = new Date();
@@ -134,6 +151,8 @@ describe('Integrações e tarefas (e2e)', () => {
     jira = fakeJira(jiraCalls);
     await new Promise<void>((resolve) => jira.listen(0, '127.0.0.1', resolve));
     jiraUrl = `http://127.0.0.1:${(jira.address() as AddressInfo).port}`;
+    gateway = fakeJira(jiraCalls);
+    await new Promise<void>((resolve) => gateway.listen(GATEWAY_PORT, '127.0.0.1', resolve));
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(LlmClient).useValue(llm).compile();
     app = moduleRef.createNestApplication();
@@ -168,6 +187,7 @@ describe('Integrações e tarefas (e2e)', () => {
     if (savedLlm) await prisma.llmConfig.create({ data: savedLlm });
     await app.close();
     await new Promise((resolve) => jira.close(resolve));
+    await new Promise((resolve) => gateway.close(resolve));
   });
 
   it('tarefas nativas quando nenhuma integração de tarefas está ligada', async () => {
@@ -204,6 +224,26 @@ describe('Integrações e tarefas (e2e)', () => {
     const ok = await as('pedro').post('/integrations/jira/test', config).expect(200);
     expect(ok.body).toEqual({ ok: true, message: 'Conectado como Pedro no Jira' });
 
+    // Token com escopos: o site recusa e o plugin tenta pelo gateway com o cloudId do site.
+    jiraCalls.length = 0;
+    const scoped = await as('pedro').post('/integrations/jira/test', { ...config, apiToken: SCOPED_TOKEN }).expect(200);
+    expect(scoped.body).toEqual({ ok: true, message: 'Conectado como Pedro no Jira' });
+    expect(jiraCalls.map((c) => c.path)).toEqual([
+      '/rest/api/3/myself',
+      '/_edge/tenant_info',
+      'gw:/rest/api/3/myself',
+      'gw:/rest/api/3/myself',
+    ]);
+    // A segunda vez já vai direto ao gateway.
+    jiraCalls.length = 0;
+    await as('pedro').post('/integrations/jira/test', { ...config, apiToken: SCOPED_TOKEN }).expect(200);
+    expect(jiraCalls.map((c) => c.path)).toEqual(['gw:/rest/api/3/myself']);
+    // Depois de reiniciar a API, a lista não pode ir ao site (que responderia vazio como anônimo).
+    const plugin = app.get(JiraPlugin);
+    (plugin as unknown as { bases: Map<string, unknown> }).bases.clear();
+    const listed = await plugin.tasks.list({ ...config, apiToken: SCOPED_TOKEN, baseJql: undefined }, { filter: 'all', userEmail: '' });
+    expect(listed.map((t) => t.key)).toEqual(['NOW-1', 'NOW-2']);
+
     await as('pedro').put('/integrations/jira/config', config).expect(200);
     // Salvar de novo sem o token mantém o que estava.
     await as('pedro').put('/integrations/jira/config', { ...config, apiToken: '' }).expect(200);
@@ -218,7 +258,7 @@ describe('Integrações e tarefas (e2e)', () => {
 
   it('com o Jira ligado, Tarefas vira o Jira (lista, minhas, detalhe e prévia)', async () => {
     const all = await as('pedro').get('/tasks').expect(200);
-    expect(all.body.provider).toMatchObject({ key: 'jira', editable: false, filters: ['mine', 'sprint', 'all'] });
+    expect(all.body.provider).toMatchObject({ key: 'jira', editable: false, filters: ['mine', 'mine-sprint', 'sprint', 'all'] });
     expect(all.body.tasks.map((t: { key: string }) => t.key)).toEqual(['NOW-1', 'NOW-2']);
     expect(all.body.tasks[0]).toMatchObject({ statusCategory: 'doing', url: `${jiraUrl}/browse/NOW-1` });
     const search = jiraCalls.find((c) => c.path.startsWith('/rest/api/3/search/jql'))!;
@@ -226,6 +266,14 @@ describe('Integrações e tarefas (e2e)', () => {
 
     const mine = await as('pedro').get('/tasks?filter=mine').expect(200);
     expect(mine.body.tasks.map((t: { key: string }) => t.key)).toEqual(['NOW-1']);
+
+    jiraCalls.length = 0;
+    const mineSprint = await as('pedro').get('/tasks?filter=mine-sprint').expect(200);
+    expect(mineSprint.body.tasks.map((t: { key: string }) => t.key)).toEqual(['NOW-1']);
+    const sprintSearch = jiraCalls.find((c) => c.path.startsWith('/rest/api/3/search/jql'))!;
+    expect(new URL(sprintSearch.path, 'http://x').searchParams.get('jql')).toBe(
+      'project in (NOW) AND assignee = "acc-pedro" AND sprint in openSprints() ORDER BY updated DESC',
+    );
 
     const detail = await as('ana').get('/tasks/NOW-2').expect(200);
     expect(detail.body.description).toBe('Descrição de NOW-2');
@@ -288,6 +336,48 @@ describe('Integrações e tarefas (e2e)', () => {
     const dto = await as('pedro').post(`/approvals/${id}/reject`).expect(200);
     expect(dto.body.approvals[0]).toMatchObject({ status: 'REJECTED', decidedById: ids.pedro });
     expect(jiraCalls.some((c) => c.path.endsWith('/comment'))).toBe(false);
+  });
+
+  it('Harness: o agente prepara o plano, a aprovação mostra o arquivo e só grava depois do "Aprovar"', async () => {
+    const plans = process.env.HARNESS_PLANS_DIR!;
+    await rm(plans, { recursive: true, force: true });
+    await as('pedro').put('/integrations/harness/config', { projectKeys: 'NOW' }).expect(200);
+    const test = await as('pedro').post('/integrations/harness/test', {}).expect(200);
+    expect(test.body).toMatchObject({ ok: true });
+    await as('pedro').patch('/integrations/harness', { enabled: true }).expect(200);
+    const before = (await prisma.agent.findUniqueOrThrow({ where: { id: ids.po } })).tools;
+    await as('pedro').patch(`/agents/${ids.po}`, { tools: ['harness'] }).expect(200);
+
+    try {
+      const channel = await as('pedro').post('/channels', { name: `e2e-plan-${Date.now().toString(36)}`, kind: 'PRIVATE' }).expect(201);
+      channels.push(channel.body.id);
+      const plan = { key: 'NOW-861', title: 'Filtro minhas da sprint', groups: ['now-frontend'], body: '- [ ] API\n- [ ] Tela' };
+      rounds = [
+        // Chave fora dos projetos liberados: o erro volta para o modelo e não vira aprovação.
+        { tools: [{ name: 'harness_save_plan', args: { ...plan, key: 'CRM-1' } }] },
+        { tools: [{ name: 'harness_save_plan', args: plan }] },
+        { text: 'Plano pronto; falta aprovar.' },
+      ];
+      await as('pedro').post(`/channels/${channel.body.id}/messages`, { content: `<@agent:${ids.po}> monta o plano da NOW-861` }).expect(201);
+      const message = await waitFor(() =>
+        prisma.message.findFirst({ where: { channelId: channel.body.id, agentId: ids.po, status: 'DONE' }, include: { approvals: true } }),
+      );
+      expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['harness_list_plans', 'harness_read_plan', 'harness_save_plan']);
+      expect(llm.calls.at(-2)!.messages.find((m) => m.role === 'tool')!.content).toContain('não está liberado');
+      expect(message.approvals).toHaveLength(1);
+      const approval = message.approvals[0];
+      expect(approval).toMatchObject({ status: 'PENDING', summary: 'Gravar o plano NOW-861 na Harness Central: Filtro minhas da sprint' });
+      expect(approval.preview).toMatch(/^---\ntitle: Filtro minhas da sprint\n[\s\S]*tasks: \[NOW-861\]\ngroups: \[now-frontend\]\nstatus: ativo\n---\n\n- \[ \] API/);
+      await expect(readFile(join(plans, 'NOW-861.md'), 'utf8')).rejects.toThrow(); // nada gravado ainda
+
+      const dto = await as('pedro').post(`/approvals/${approval.id}/approve`).expect(200);
+      expect(dto.body.approvals[0]).toMatchObject({ status: 'APPROVED', preview: approval.preview, result: { key: 'NOW-861', created: true, total: 2 } });
+      expect(await readFile(join(plans, 'NOW-861.md'), 'utf8')).toBe(approval.preview);
+    } finally {
+      await as('pedro').patch(`/agents/${ids.po}`, { tools: before }).expect(200);
+      await prisma.integrationInstall.deleteMany({ where: { tenantId: ids.tenant, key: 'harness' } });
+      await rm(plans, { recursive: true, force: true });
+    }
   });
 
   it('desligar o Jira volta para as tarefas nativas e tira as ferramentas', async () => {

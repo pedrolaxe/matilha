@@ -111,6 +111,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const prompt = buildPrompt({
       agent: run.agent,
       tenantName: run.tenant.name,
+      companyContext: llm.agentContext,
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
       directory,
       history: await this.history(channel.id, trigger),

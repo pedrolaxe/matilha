@@ -14,6 +14,8 @@ export interface LlmSettingsInput {
   apiKey?: string | null;
   defaultModel?: string | null;
   monthlyBudgetUsd?: number | null;
+  /** Só da empresa (a plataforma ignora). */
+  agentContext?: string | null;
 }
 
 /** O que o runner precisa para chamar o modelo em nome de uma empresa. */
@@ -23,6 +25,8 @@ export interface ResolvedLlm {
   defaultModel: string;
   budgetUsd: number | null;
   spentUsd: number;
+  /** Contexto da empresa para o prompt de todos os agentes. */
+  agentContext: string | null;
 }
 
 /**
@@ -69,6 +73,7 @@ export class LlmConfigService {
         'deepseek/deepseek-v4.1-flash',
       budgetUsd: budget === null ? null : Number(budget),
       spentUsd,
+      agentContext: tenant?.agentContext?.trim() || null,
     };
   }
 
@@ -83,6 +88,7 @@ export class LlmConfigService {
       effectiveModel: resolved.defaultModel,
       effectiveBudgetUsd: resolved.budgetUsd,
       spentThisMonthUsd: resolved.spentUsd,
+      agentContext: row?.agentContext ?? null,
     };
   }
 
@@ -107,8 +113,9 @@ export class LlmConfigService {
 
   async updatePlatform(input: LlmSettingsInput) {
     const row = await this.platformRow();
-    if (row) await this.prisma.llmConfig.update({ where: { id: row.id }, data: this.toData(input) });
-    else await this.prisma.llmConfig.create({ data: { tenantId: null, ...this.toData(input) } });
+    const data = this.toData({ ...input, agentContext: undefined });
+    if (row) await this.prisma.llmConfig.update({ where: { id: row.id }, data });
+    else await this.prisma.llmConfig.create({ data: { tenantId: null, ...data } });
     return this.platformSettings();
   }
 
@@ -170,6 +177,7 @@ export class LlmConfigService {
       ...(input.monthlyBudgetUsd !== undefined && {
         monthlyBudgetUsd: input.monthlyBudgetUsd === null ? null : new Prisma.Decimal(input.monthlyBudgetUsd),
       }),
+      ...(input.agentContext !== undefined && { agentContext: input.agentContext?.trim() || null }),
     };
   }
 }

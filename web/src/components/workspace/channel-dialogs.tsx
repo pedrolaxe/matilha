@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserAvatar } from "@/components/avatars";
@@ -244,4 +245,89 @@ export function useOpenDm() {
     },
     onError: (e) => toast.error(e.message),
   });
+}
+
+const TOPIC_MAX = 250;
+
+/** Editar o tópico do canal (aparece ao lado do nome no cabeçalho). Vazio tira o tópico. */
+export function EditTopicDialog({
+  open,
+  onOpenChange,
+  channel,
+  onSaved,
+}: DialogProps & { channel: Pick<ChannelDetail, "id" | "name" | "topic">; onSaved: () => void }) {
+  const call = useTenantApi();
+  const [topic, setTopic] = useState(channel.topic ?? "");
+  const [lastOpen, setLastOpen] = useState(open);
+  // Ao abrir, começa do tópico atual (e não do que ficou digitado e cancelado).
+  if (open !== lastOpen) {
+    setLastOpen(open);
+    if (open) setTopic(channel.topic ?? "");
+  }
+
+  const save = useMutation({
+    mutationFn: (value: string) => call(`/channels/${channel.id}`, { method: "PATCH", body: { topic: value.trim() || null } }),
+    onSuccess: () => {
+      onSaved();
+      onOpenChange(false);
+      toast.success("Tópico atualizado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const unchanged = topic.trim() === (channel.topic ?? "").trim();
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Editar tópico</DialogTitle>
+          <DialogDescription>O tópico aparece ao lado de #{channel.name} e diz do que o canal trata.</DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!unchanged) save.mutate(topic);
+          }}
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="channel-topic-edit">Tópico</FieldLabel>
+              <Textarea
+                id="channel-topic-edit"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                maxLength={TOPIC_MAX}
+                rows={3}
+                placeholder="ex.: Sprint 42, deploys e dúvidas do checkout"
+                autoFocus
+                onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+              />
+              <FieldDescription className="flex justify-between gap-2">
+                <span>Deixe vazio para tirar o tópico.</span>
+                <span className="tabular-nums">
+                  {topic.length}/{TOPIC_MAX}
+                </span>
+              </FieldDescription>
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={unchanged || save.isPending}>
+                {save.isPending && <Spinner data-icon="inline-start" />}
+                Salvar
+              </Button>
+            </DialogFooter>
+          </FieldGroup>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }

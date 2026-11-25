@@ -1,10 +1,12 @@
 import { Throttle } from '@nestjs/throttler';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -14,6 +16,7 @@ import { CurrentUser, Public, RefreshTokenError, TokenService } from '@nestjs/au
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { InvitesService } from '../team/invites.service.js';
 import { CredentialsService } from './credentials.service.js';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from './refresh-cookie.js';
@@ -24,9 +27,18 @@ const loginSchema = z.object({
   password: z.string().min(1).max(1024),
 });
 
+const newPassword = z.string().min(8, 'A senha precisa de pelo menos 8 caracteres').max(1024);
+
+const profileSchema = z.object({ name: z.string().trim().min(2, 'Nome curto demais').max(80) });
+
+const passwordSchema = z.object({ currentPassword: z.string().min(1).max(1024), newPassword });
+
+/** Pela tela de login: prova a senha atual junto com o e-mail. */
+const changeWithEmailSchema = passwordSchema.extend({ email: z.string().trim().email() });
+
 const acceptSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
-  password: z.string().min(8, 'A senha precisa de pelo menos 8 caracteres').max(1024),
+  password: newPassword,
 });
 
 /**
@@ -44,6 +56,7 @@ export class AuthController {
     private readonly tokens: TokenService,
     private readonly invites: InvitesService,
     private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   @Public()
@@ -94,6 +107,45 @@ export class AuthController {
       orderBy: { createdAt: 'asc' },
     });
     return { user, memberships };
+  }
+
+  /** Editar o próprio perfil (por enquanto, o nome). As empresas da pessoa recarregam a lista de membros. */
+  @Patch('me')
+  async updateMe(@CurrentUser() user: AuthUser, @Body({ schema: profileSchema }) body: z.infer<typeof profileSchema>) {
+    const updated = await this.credentials.updateProfile(user.id, body);
+    const memberships = await this.prisma.membership.findMany({ where: { userId: user.id, status: 'ACTIVE' }, select: { tenantId: true } });
+    for (const m of memberships) this.realtime.emitToTenant(m.tenantId, 'member.changed', { userId: user.id });
+    return updated;
+  }
+
+  /** Trocar a senha logado: confere a atual, derruba as outras sessões e devolve uma nova para esta. */
+  @Throttle(AUTH_THROTTLE)
+  @Post('password')
+  @HttpCode(200)
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: passwordSchema }) body: z.infer<typeof passwordSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const verified = await this.credentials.verify(user.email, body.currentPassword);
+    if (!verified) throw new BadRequestException('Senha atual incorreta');
+    await this.credentials.changePassword(verified, body.currentPassword, body.newPassword);
+    return this.issue(verified, res);
+  }
+
+  /** Trocar a senha pela tela de login (sem sessão): e-mail + senha atual. Entra logado em seguida. */
+  @Public()
+  @Throttle(AUTH_THROTTLE)
+  @Post('password/change')
+  @HttpCode(200)
+  async changePasswordWithEmail(
+    @Body({ schema: changeWithEmailSchema }) body: z.infer<typeof changeWithEmailSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const user = await this.credentials.verify(body.email, body.currentPassword);
+    if (!user) throw new UnauthorizedException('E-mail ou senha inválidos');
+    await this.credentials.changePassword(user, body.currentPassword, body.newPassword);
+    return this.issue(user, res);
   }
 
   @Public()

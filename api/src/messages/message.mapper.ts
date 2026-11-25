@@ -11,6 +11,7 @@ export const messageInclude = {
       integration: true,
       tool: true,
       summary: true,
+      preview: true,
       status: true,
       result: true,
       error: true,

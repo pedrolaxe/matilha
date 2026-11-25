@@ -90,6 +90,7 @@ function TenantsTable() {
   const usage = useQuery({ queryKey: ["admin", "llm", "usage"], queryFn: () => api<TenantUsage[]>("/admin/llm/usage") });
   const spent = new Map((usage.data ?? []).map((u) => [u.tenantId, u.costUsd]));
   const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [invitingFor, setInvitingFor] = useState<AdminTenant | null>(null);
 
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: AdminTenant["status"] }) =>
@@ -146,19 +147,7 @@ function TenantsTable() {
                   <DropdownMenuContent align="end">
                     <DropdownMenuGroup>
                       <DropdownMenuItem
-                        onClick={async () => {
-                          const email = window.prompt(`E-mail do novo dono de ${tenant.name}:`);
-                          if (!email) return;
-                          try {
-                            const invite = await api<Invite>(`/admin/tenants/${tenant.id}/invites`, {
-                              method: "POST",
-                              body: { email, role: "OWNER" },
-                            });
-                            setInviteLink(invite.link ?? null);
-                          } catch (e) {
-                            toast.error((e as Error).message);
-                          }
-                        }}
+                        onClick={() => setInvitingFor(tenant)}
                       >
                         Convidar dono
                       </DropdownMenuItem>
@@ -181,8 +170,69 @@ function TenantsTable() {
           ))}
         </TableBody>
       </Table>
+      <InviteOwnerDialog
+        tenant={invitingFor}
+        onClose={() => setInvitingFor(null)}
+        onInvited={(link) => {
+          setInvitingFor(null);
+          setInviteLink(link);
+        }}
+      />
       <InviteLinkDialog link={inviteLink} onClose={() => setInviteLink(null)} />
     </>
+  );
+}
+
+/** Convidar um novo dono para a empresa: gera o link de convite (não manda e-mail). */
+function InviteOwnerDialog({
+  tenant,
+  onClose,
+  onInvited,
+}: {
+  tenant: AdminTenant | null;
+  onClose: () => void;
+  onInvited: (link: string | null) => void;
+}) {
+  const invite = useMutation({
+    mutationFn: (email: string) =>
+      api<Invite>(`/admin/tenants/${tenant!.id}/invites`, { method: "POST", body: { email, role: "OWNER" } }),
+    onSuccess: (data) => onInvited(data.link ?? null),
+    onError: (e) => toast.error(e.message),
+  });
+
+  return (
+    <Dialog open={tenant !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Convidar dono</DialogTitle>
+          <DialogDescription>
+            A pessoa entra em {tenant?.name} como dona. Você recebe um link de convite para enviar a ela.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            invite.mutate(String(new FormData(e.currentTarget).get("email")));
+          }}
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="owner-email">E-mail do novo dono</FieldLabel>
+              <Input id="owner-email" name="email" type="email" autoComplete="off" required autoFocus />
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={invite.isPending}>
+                {invite.isPending && <Spinner data-icon="inline-start" />}
+                Gerar convite
+              </Button>
+            </DialogFooter>
+          </FieldGroup>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

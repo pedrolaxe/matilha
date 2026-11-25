@@ -1,9 +1,10 @@
-import { BlocksIcon, TicketIcon, type LucideIcon } from "lucide-react";
+import { BlocksIcon, ClipboardListIcon, TicketIcon, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // Ícones genéricos por integração (sem logotipos de terceiros).
 const ICONS: Record<string, { icon: LucideIcon; className: string }> = {
   jira: { icon: TicketIcon, className: "bg-primary text-primary-foreground" },
+  harness: { icon: ClipboardListIcon, className: "bg-secondary text-secondary-foreground" },
 };
 
 export function IntegrationIcon({ name, className }: { name: string; className?: string }) {

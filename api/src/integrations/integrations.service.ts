@@ -44,8 +44,11 @@ export class IntegrationsService {
 
   /** Catálogo para a página Integrações: o que existe e como está nesta empresa. */
   async catalog(tenantId: string) {
-    const installs = await this.prisma.integrationInstall.findMany({ where: { tenantId } });
-    return [...this.byKey.values()].map(({ plugin, schema, secrets }) => {
+    const [installs, available] = await Promise.all([
+      this.prisma.integrationInstall.findMany({ where: { tenantId } }),
+      this.availability(tenantId),
+    ]);
+    return [...this.byKey.values()].filter(({ plugin }) => available(plugin)).map(({ plugin, schema, secrets }) => {
       const install = installs.find((i) => i.key === plugin.key);
       const values = install?.configEnc ? this.open(install.configEnc) : null;
       return {
@@ -87,7 +90,7 @@ export class IntegrationsService {
   }
 
   async setEnabled(tenantId: string, key: string, enabled: boolean) {
-    const plugin = this.plugin(key);
+    const plugin = await this.pluginFor(tenantId, key);
     const install = await this.prisma.integrationInstall.findUnique({ where: { tenantId_key: { tenantId, key } } });
     if (enabled) {
       const values = install?.configEnc ? this.open(install.configEnc) : null;
@@ -105,7 +108,7 @@ export class IntegrationsService {
   async test(tenantId: string, key: string, input: Values = {}) {
     const config = await this.merge(tenantId, key, input);
     try {
-      return await this.plugin(key).testConnection(config);
+      return await (await this.pluginFor(tenantId, key)).testConnection(config);
     } catch (e) {
       return { ok: false, message: (e as Error).message };
     }
@@ -113,10 +116,14 @@ export class IntegrationsService {
 
   /** Integrações ligadas e com configuração válida. */
   async active(tenantId: string): Promise<ActiveIntegration[]> {
-    const installs = await this.prisma.integrationInstall.findMany({ where: { tenantId, enabled: true } });
+    const [installs, available] = await Promise.all([
+      this.prisma.integrationInstall.findMany({ where: { tenantId, enabled: true } }),
+      this.availability(tenantId),
+    ]);
     const out: ActiveIntegration[] = [];
     for (const install of installs) {
       const entry = this.byKey.get(install.key);
+      if (entry && !available(entry.plugin)) continue;
       const values = install.configEnc ? this.open(install.configEnc) : null;
       const parsed = entry && values ? entry.plugin.configSchema.safeParse(values) : null;
       if (entry && parsed?.success) out.push({ plugin: entry.plugin, config: parsed.data });
@@ -128,9 +135,23 @@ export class IntegrationsService {
     return (await this.active(tenantId)).find((a) => a.plugin.tasks);
   }
 
+  /** Quais plugins esta empresa pode usar (plugins com `availableFor` restringem pelo slug). */
+  private async availability(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { slug: true } });
+    return (plugin: AnyPlugin) => !plugin.availableFor || (!!tenant && plugin.availableFor(tenant.slug));
+  }
+
+  /** O plugin, se existir e estiver liberado para a empresa (senão, 404 como se não existisse). */
+  private async pluginFor(tenantId: string, key: string) {
+    const plugin = this.plugin(key);
+    if (!(await this.availability(tenantId))(plugin)) throw new NotFoundException('Integração não encontrada');
+    return plugin;
+  }
+
   private async merge(tenantId: string, key: string, input: Values) {
     const entry = this.byKey.get(key);
     if (!entry) throw new NotFoundException('Integração não encontrada');
+    await this.pluginFor(tenantId, key);
     const install = await this.prisma.integrationInstall.findUnique({ where: { tenantId_key: { tenantId, key } } });
     const saved = install?.configEnc ? (this.open(install.configEnc) ?? {}) : {};
     const merged: Values = { ...saved };

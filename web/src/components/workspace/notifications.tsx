@@ -3,8 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellIcon, BellOffIcon, BellRingIcon, CheckCheckIcon } from "lucide-react";
+import {
+  AtSignIcon,
+  BellIcon,
+  BellOffIcon,
+  BellRingIcon,
+  CheckCheckIcon,
+  HashIcon,
+  type LucideIcon,
+  MessageCircleIcon,
+  MessagesSquareIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenuGroup,
@@ -15,9 +27,11 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import { SidebarMenuAction } from "@/components/ui/sidebar";
+import { Separator } from "@/components/ui/separator";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AgentAvatar, UserAvatar } from "@/components/avatars";
 import { fromMentionTokens } from "@/components/chat/mention-text";
 import type { AppNotification, NotificationList, NotifyLevel } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -56,13 +70,38 @@ function useNotificationText() {
   };
 }
 
-/** Sino do rodapé da sidebar. */
+const TYPE_ICON: Record<AppNotification["type"], LucideIcon> = {
+  MENTION: AtSignIcon,
+  DIRECT: MessageCircleIcon,
+  THREAD_REPLY: MessagesSquareIcon,
+  CHANNEL_MESSAGE: HashIcon,
+  APPROVAL: ShieldCheckIcon,
+};
+
+/** Hoje, Ontem ou Anteriores, na ordem em que a lista já vem (mais nova primeiro). */
+function groupByDay(items: AppNotification[]) {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfYesterday = startOfToday.getTime() - 86_400_000;
+  const groups: { label: string; items: AppNotification[] }[] = [];
+  for (const n of items) {
+    const t = new Date(n.createdAt).getTime();
+    const label = t >= startOfToday.getTime() ? "Hoje" : t >= startOfYesterday ? "Ontem" : "Anteriores";
+    const last = groups.at(-1);
+    if (last?.label === label) last.items.push(n);
+    else groups.push({ label, items: [n] });
+  }
+  return groups;
+}
+
+/** Sino do cabeçalho das páginas. */
 export function NotificationsBell() {
   const { slug } = useWorkspace();
   const call = useTenantApi();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"all" | "unread">("all");
   const list = useTenantQuery<NotificationList>(["notifications"], "/notifications");
   const text = useNotificationText();
   const permission = useBrowserPermission();
@@ -81,76 +120,153 @@ export function NotificationsBell() {
   }
 
   const unread = list.data?.unread ?? 0;
-  const items = list.data?.items ?? [];
+  const all = list.data?.items ?? [];
+  const items = view === "unread" ? all.filter((n) => !n.readAt) : all;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<SidebarMenuAction className="top-3.5" />}>
+      <PopoverTrigger render={<Button variant="ghost" size="icon-sm" className="relative" />}>
         {unread > 0 ? <BellRingIcon /> : <BellIcon />}
         {unread > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums ring-2 ring-background">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
         <span className="sr-only">Notificações{unread ? ` (${unread} não lidas)` : ""}</span>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-96 gap-2 p-0">
-        <div className="flex items-start justify-between gap-2 p-3 pb-0">
-          <PopoverHeader>
+      <PopoverContent side="bottom" align="end" className="w-[400px] gap-0 overflow-hidden p-0">
+        <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+          <PopoverHeader className="flex-1">
             <PopoverTitle>Notificações</PopoverTitle>
-            <PopoverDescription>{unread ? `${unread} não lidas` : "Tudo em dia"}</PopoverDescription>
+            <PopoverDescription className="sr-only">{unread ? `${unread} não lidas` : "Tudo em dia"}</PopoverDescription>
           </PopoverHeader>
-          {unread > 0 && (
-            <Button size="sm" variant="ghost" disabled={markRead.isPending} onClick={() => markRead.mutate(undefined)}>
-              <CheckCheckIcon data-icon="inline-start" />
-              Marcar todas
-            </Button>
-          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={unread === 0 || markRead.isPending}
+                  onClick={() => markRead.mutate(undefined)}
+                />
+              }
+            >
+              <CheckCheckIcon />
+              <span className="sr-only">Marcar todas como lidas</span>
+            </TooltipTrigger>
+            <TooltipContent>Marcar todas como lidas</TooltipContent>
+          </Tooltip>
         </div>
-        {permission.state === "default" && (
-          <div className="px-3">
-            <Button size="sm" variant="outline" className="w-full" onClick={permission.request}>
-              <BellRingIcon data-icon="inline-start" />
-              Avisar no navegador quando a aba estiver em segundo plano
-            </Button>
-          </div>
-        )}
+        <div className="px-4 pb-2">
+          <ToggleGroup size="sm" variant="outline" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "all" | "unread")}>
+            <ToggleGroupItem value="all">Todas</ToggleGroupItem>
+            <ToggleGroupItem value="unread">
+              Não lidas
+              {unread > 0 && (
+                <Badge variant="secondary" className="tabular-nums">
+                  {unread > 99 ? "99+" : unread}
+                </Badge>
+              )}
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+        <Separator />
+
         {items.length === 0 ? (
-          <Empty className="py-8">
+          <Empty className="gap-3 py-10">
             <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BellIcon />
-              </EmptyMedia>
-              <EmptyTitle>Nada por aqui</EmptyTitle>
-              <EmptyDescription>Menções, DMs, respostas nas suas threads e aprovações aparecem aqui.</EmptyDescription>
+              <EmptyMedia variant="icon">{view === "unread" ? <CheckCheckIcon /> : <BellIcon />}</EmptyMedia>
+              <EmptyTitle>{view === "unread" ? "Tudo em dia" : "Nada por aqui"}</EmptyTitle>
+              <EmptyDescription>
+                {view === "unread"
+                  ? "Você já viu tudo o que chegou."
+                  : "Menções, DMs, respostas nas suas threads e aprovações aparecem aqui."}
+              </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
-          <ItemGroup className="max-h-[60vh] gap-0 overflow-y-auto p-1">
-            {items.map((n) => (
-              <Item
-                key={n.id}
-                size="sm"
-                className={cn("cursor-pointer hover:bg-accent", n.readAt && "opacity-60")}
-                render={<button type="button" onClick={() => openItem(n)} />}
-              >
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="w-full">
-                    {!n.readAt && <span className="size-2 shrink-0 rounded-full bg-primary" aria-label="Não lida" />}
-                    <span className="truncate">{text.title(n)}</span>
-                    <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{timeAgo(n.createdAt)}</span>
-                  </ItemTitle>
-                  <ItemDescription className="text-left">
-                    <span className="text-foreground/80">{text.links.place(n)}</span>
-                    {text.body(n) && <> · {text.body(n)}</>}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
+          <div className="max-h-[min(60vh,520px)] overflow-y-auto py-1">
+            {groupByDay(items).map((group) => (
+              <div key={group.label} className="flex flex-col">
+                <div className="px-4 pt-2 pb-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+                {group.items.map((n) => (
+                  <NotificationRow key={n.id} n={n} text={text} onOpen={() => openItem(n)} />
+                ))}
+              </div>
             ))}
-          </ItemGroup>
+          </div>
+        )}
+
+        {permission.state === "default" && (
+          <>
+            <Separator />
+            <div className="flex items-center gap-3 bg-muted/40 px-4 py-2.5">
+              <BellRingIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="flex-1 text-xs text-muted-foreground">Avisar no navegador quando a aba estiver em segundo plano</span>
+              <Button size="xs" variant="outline" onClick={permission.request}>
+                Ativar
+              </Button>
+            </div>
+          </>
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function NotificationRow({
+  n,
+  text,
+  onOpen,
+}: {
+  n: AppNotification;
+  text: ReturnType<typeof useNotificationText>;
+  onOpen: () => void;
+}) {
+  const Icon = TYPE_ICON[n.type];
+  const isAgent = n.message.authorType === "AGENT";
+  const who = isAgent
+    ? text.links.directory.get("agent", n.message.agentId ?? "")
+    : text.links.directory.get("user", n.message.userId ?? "");
+  const name = text.links.author(n.message);
+  const body = text.body(n);
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={cn(
+        "relative flex w-full items-start gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-accent focus-visible:bg-accent",
+        !n.readAt && "bg-primary/5",
+      )}
+    >
+      <div className="relative mt-0.5 shrink-0">
+        {isAgent ? (
+          <AgentAvatar name={name} color={who?.color ?? "#8b5cf6"} />
+        ) : (
+          <UserAvatar name={name} avatarUrl={who?.avatarUrl} />
+        )}
+        <span
+          className={cn(
+            "absolute -right-1.5 -bottom-1.5 flex size-[18px] items-center justify-center rounded-full bg-popover ring-2 ring-popover [&>svg]:size-3",
+            n.type === "APPROVAL" ? "text-primary" : "text-muted-foreground",
+          )}
+        >
+          <Icon />
+        </span>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex items-baseline gap-2">
+          <p className={cn("min-w-0 flex-1 truncate text-sm", n.readAt ? "text-muted-foreground" : "text-foreground")}>
+            <span className="font-medium text-foreground">{name}</span> {TYPE_LABEL[n.type]}
+          </p>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeAgo(n.createdAt)}</span>
+        </div>
+        <span className="truncate text-xs text-muted-foreground">{text.links.place(n)}</span>
+        {body && <p className={cn("line-clamp-2 text-sm", n.readAt ? "text-muted-foreground" : "text-foreground/90")}>{body}</p>}
+      </div>
+      {!n.readAt && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" aria-label="Não lida" />}
+    </button>
   );
 }
 

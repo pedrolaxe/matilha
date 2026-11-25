@@ -28,6 +28,8 @@ export interface HistoryMessage {
 export interface PromptInput {
   agent: { id: string; name: string; slug: string; systemPrompt: string; canMentionAgents: boolean };
   tenantName: string;
+  /** Contexto da empresa (igual para todos os agentes), antes das instruções do agente. */
+  companyContext?: string | null;
   where: string;
   directory: Directory;
   history: HistoryMessage[];
@@ -84,6 +86,13 @@ export function buildPrompt(input: PromptInput): ChatMessage[] {
     .map(([, a]) => `- @${a.slug}: ${a.name}${a.description ? ` — ${a.description}` : ''}`);
 
   const system = [
+    input.companyContext && `# Contexto da empresa ${input.tenantName}
+
+${input.companyContext.trim()}
+
+---
+# Suas instruções
+`,
     agent.systemPrompt.trim(),
     '',
     '---',

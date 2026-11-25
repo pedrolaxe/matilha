@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ChatMarkdown } from "@/components/chat/markdown";
+import { useConfirm } from "@/components/confirm-dialog";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Task, TeamMember } from "@/lib/types";
 
@@ -105,6 +106,7 @@ function NativeEditor({ task, onDeleted }: { task: Task; onDeleted: () => void }
   const call = useTenantApi();
   const queryClient = useQueryClient();
   const [description, setDescription] = useState(task.description ?? "");
+  const confirm = useConfirm();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["tenant", slug, "tasks"] });
 
   const update = useMutation({
@@ -168,8 +170,14 @@ function NativeEditor({ task, onDeleted }: { task: Task; onDeleted: () => void }
         variant="ghost"
         className="w-fit text-destructive"
         disabled={remove.isPending}
-        onClick={() => {
-          if (window.confirm("Apagar esta tarefa?")) remove.mutate();
+        onClick={async () => {
+          const ok = await confirm({
+            title: "Apagar esta tarefa?",
+            description: `“${task.title}” sai da lista de tarefas. Não dá para desfazer.`,
+            confirmLabel: "Apagar",
+            destructive: true,
+          });
+          if (ok) remove.mutate();
         }}
       >
         <TrashIcon data-icon="inline-start" />

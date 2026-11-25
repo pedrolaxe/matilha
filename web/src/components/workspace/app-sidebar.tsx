@@ -15,6 +15,7 @@ import {
   ListTodoIcon,
   LockIcon,
   LogOutIcon,
+  UserPenIcon,
   MessagesSquareIcon,
   PlusIcon,
   SearchIcon,
@@ -52,8 +53,8 @@ import { useSession } from "@/lib/session";
 import type { Agent, Sidebar as SidebarData, TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
-import { NotificationsBell } from "./notifications";
 import { PresenceDot } from "./presence-dot";
+import { ProfileDialog } from "./profile-dialog";
 import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
@@ -120,20 +121,39 @@ function WorkspaceSwitcher() {
   const members = useTenantQuery<TeamMember[]>(["members"], "/team/members");
   const count = members.data?.length;
 
+  const header = (
+    <>
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
+        {initials(workspace.tenant.name)}
+      </div>
+      <div className="grid flex-1 text-left leading-tight">
+        <span className="truncate font-semibold">{workspace.tenant.name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {count === undefined ? "…" : `${count} ${count === 1 ? "membro" : "membros"}`}
+        </span>
+      </div>
+    </>
+  );
+
+  // Trocar de empresa (e chegar ao painel) é só do super admin; os outros ficam na empresa da URL.
+  if (!me.user.isSuperAdmin) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SidebarMenuButton size="lg" render={<div />} className="pointer-events-none">
+            {header}
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
-              {initials(workspace.tenant.name)}
-            </div>
-            <div className="grid flex-1 text-left leading-tight">
-              <span className="truncate font-semibold">{workspace.tenant.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {count === undefined ? "…" : `${count} ${count === 1 ? "membro" : "membros"}`}
-              </span>
-            </div>
+            {header}
             <ChevronsUpDownIcon className="ml-auto" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56" align="start">
@@ -149,17 +169,13 @@ function WorkspaceSwitcher() {
                 </DropdownMenuItem>
               ))}
             </DropdownMenuGroup>
-            {me.user.isSuperAdmin && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuItem onClick={() => router.push("/admin")}>
-                    <ShieldIcon />
-                    Painel do super admin
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </>
-            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => router.push("/admin")}>
+                <ShieldIcon />
+                Painel do super admin
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
@@ -427,6 +443,7 @@ function NavUser() {
   const { me } = useWorkspace();
   const { logout } = useSession();
   const router = useRouter();
+  const [profileOpen, setProfileOpen] = useState(false);
 
   async function signOut() {
     await logout();
@@ -453,6 +470,13 @@ function NavUser() {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => setProfileOpen(true)}>
+                <UserPenIcon />
+                Editar perfil
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
               <DropdownMenuItem onClick={signOut}>
                 <LogOutIcon />
                 Sair
@@ -460,7 +484,7 @@ function NavUser() {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <NotificationsBell />
+        <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       </SidebarMenuItem>
     </SidebarMenu>
   );

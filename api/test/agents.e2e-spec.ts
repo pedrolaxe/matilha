@@ -171,6 +171,16 @@ describe('Agentes (e2e)', () => {
     const row = await prisma.llmConfig.findUniqueOrThrow({ where: { tenantId: ids.tenant } });
     expect(row.openrouterKeyEnc).not.toContain('sk-or');
 
+    // Contexto da empresa: só admin muda, todo mundo lê; vazio vira null.
+    await as('ana').put('/agents/settings', { agentContext: 'não pode' }).expect(403);
+    await as('pedro').put('/agents/settings', { agentContext: 'x'.repeat(20_001) }).expect(400);
+    await as('pedro').put('/agents/settings', { agentContext: '   ' }).expect(200);
+    expect((await as('ana').get('/agents/settings').expect(200)).body.agentContext).toBeNull();
+    const context = '## Repos\n- Grupo E2E: repo-e2e (base main)';
+    const ctx = await as('pedro').put('/agents/settings', { agentContext: context }).expect(200);
+    expect(ctx.body.agentContext).toBe(context);
+    expect(ctx.body.hasOwnKey).toBe(true); // mudar o contexto não mexe na chave
+
     const models = await as('ana').get('/agents/models').expect(200);
     expect(models.body[0].id).toBe('fake/model');
   });
@@ -213,6 +223,8 @@ describe('Agentes (e2e)', () => {
     const call = llm.calls.at(-1)!;
     expect(call.model).toBe((await prisma.agent.findUniqueOrThrow({ where: { id: ids['po-ia'] } })).model);
     expect(call.apiKey).toBe('sk-or-e2e-0000000000');
+    // O contexto da empresa (salvo no teste anterior) abre o prompt, antes das instruções do agente.
+    expect(call.messages[0].content).toMatch(/^# Contexto da empresa .+\n\n## Repos\n- Grupo E2E: repo-e2e \(base main\)\n/);
     expect(call.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringMatching(/^Pedro Laxe (.+): @po-ia refina a história de login$/) });
 
     await settle(channelId);

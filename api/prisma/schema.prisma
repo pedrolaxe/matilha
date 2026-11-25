@@ -338,6 +338,8 @@ model LlmConfig {
   openrouterKeyEnc String?
   defaultModel     String?
   monthlyBudgetUsd Decimal? @db.Decimal(10, 2)
+  /// Contexto da empresa que entra no prompt de todos os agentes (repos, convenções, glossário). Só da empresa.
+  agentContext     String?
   updatedAt        DateTime @updatedAt
 
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -400,6 +402,7 @@ model ToolApproval {
   integration    String // 'jira'
   tool           String // 'jira_create_issue'
   summary        String // texto legível do que vai acontecer
+  preview        String? // conteúdo completo para conferir antes de aprovar (ex.: o arquivo do plano)
   args           Json
   status         ApprovalStatus @default(PENDING)
   result         Json?

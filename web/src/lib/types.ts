@@ -153,6 +153,8 @@ export interface ToolApproval {
   integration: string;
   tool: string;
   summary: string;
+  /** Conteúdo completo para conferir antes de aprovar (ex.: o arquivo do plano). */
+  preview: string | null;
   status: "PENDING" | "APPROVED" | "REJECTED" | "FAILED";
   result: { key?: string; url?: string } | null;
   error: string | null;
@@ -224,6 +226,8 @@ export interface LlmSettings {
   effectiveModel: string;
   effectiveBudgetUsd: number | null;
   spentThisMonthUsd: number;
+  /** Contexto da empresa que entra no prompt de todos os agentes. */
+  agentContext: string | null;
 }
 
 export interface PlatformLlmSettings {
@@ -278,7 +282,7 @@ export interface Integration {
   updatedAt: string | null;
 }
 
-export type TaskFilter = "mine" | "sprint" | "all";
+export type TaskFilter = "mine" | "mine-sprint" | "sprint" | "all";
 
 export interface Task {
   id: string;

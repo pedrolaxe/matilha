@@ -146,4 +146,44 @@ describe('API (e2e)', () => {
       .expect(200);
     await http.get('/api/workspace').auth(ownerToken, { type: 'bearer' }).set('x-tenant', tenantSlug).expect(403);
   });
+  it('perfil: muda o nome e troca a senha (logado e pela tela de login)', async () => {
+    // Usa a conta criada pelo convite do teste anterior.
+    const login = await http.post('/api/auth/login').send({ email: newUserEmail, password: 'senha-segura-123' }).expect(200);
+    const token = login.body.accessToken as string;
+    const oldCookie = refreshCookie(login)!;
+    const as = (req: request.Test) => req.auth(token, { type: 'bearer' });
+
+    await as(http.patch('/api/auth/me')).send({ name: 'x' }).expect(400);
+    const renamed = await as(http.patch('/api/auth/me')).send({ name: '  Pessoa Renomeada  ' }).expect(200);
+    expect(renamed.body).toMatchObject({ name: 'Pessoa Renomeada', email: newUserEmail });
+    expect(renamed.body.passwordHash).toBeUndefined();
+
+    await as(http.post('/api/auth/password')).send({ currentPassword: 'errada-123', newPassword: 'outra-senha-456' }).expect(400);
+    await as(http.post('/api/auth/password')).send({ currentPassword: 'senha-segura-123', newPassword: 'curta' }).expect(400);
+    await as(http.post('/api/auth/password'))
+      .send({ currentPassword: 'senha-segura-123', newPassword: 'senha-segura-123' })
+      .expect(400);
+    const changed = await as(http.post('/api/auth/password'))
+      .send({ currentPassword: 'senha-segura-123', newPassword: 'outra-senha-456' })
+      .expect(200);
+    expect(changed.body.accessToken).toEqual(expect.any(String));
+    expect(refreshCookie(changed)).toBeDefined();
+    // As sessões antigas caem; a senha antiga não entra mais.
+    await http.post('/api/auth/refresh').set('Cookie', oldCookie).expect(401);
+    await http.post('/api/auth/login').send({ email: newUserEmail, password: 'senha-segura-123' }).expect(401);
+
+    // Pela tela de login, sem sessão.
+    await http
+      .post('/api/auth/password/change')
+      .send({ email: newUserEmail, currentPassword: 'senha-segura-123', newPassword: 'terceira-senha-789' })
+      .expect(401);
+    const viaLogin = await http
+      .post('/api/auth/password/change')
+      .send({ email: newUserEmail, currentPassword: 'outra-senha-456', newPassword: 'terceira-senha-789' })
+      .expect(200);
+    const me = await http.get('/api/auth/me').auth(viaLogin.body.accessToken, { type: 'bearer' }).expect(200);
+    expect(me.body.user.name).toBe('Pessoa Renomeada');
+    await http.post('/api/auth/login').send({ email: newUserEmail, password: 'terceira-senha-789' }).expect(200);
+  });
+
 });

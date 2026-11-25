@@ -19,6 +19,12 @@ export const envSchema = z.object({
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
   // Atrás de proxy/load balancer: valor do "trust proxy" do Express (ex.: 1, loopback). Vazio = não confia.
   TRUST_PROXY: z.string().optional(),
+  // Gateway da Atlassian para tokens com escopos (o e2e aponta para o Jira falso).
+  JIRA_GATEWAY_URL: z.string().url().default('https://api.atlassian.com'),
+  // Pasta de planos da Harness Central (ex.: C:/Users/<você>/.claude/harness/plans). Vazio = plugin Harness desligado.
+  HARNESS_PLANS_DIR: z.string().optional(),
+  // Empresas (slugs, separados por vírgula) que podem usar essa pasta. Vazio = nenhuma: a pasta é de uma pessoa.
+  HARNESS_TENANTS: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

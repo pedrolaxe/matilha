@@ -5,7 +5,7 @@ import { TenantScoped } from '../tenancy/tenant.guard.js';
 import { TasksService } from './tasks.service.js';
 
 const listQuery = z.object({
-  filter: z.enum(['mine', 'sprint', 'all']).default('all'),
+  filter: z.enum(['mine', 'mine-sprint', 'sprint', 'all']).default('all'),
   q: z.string().trim().max(100).optional(),
 });
 const lookupQuery = z.object({ keys: z.string().max(200) });

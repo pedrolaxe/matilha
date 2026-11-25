@@ -32,6 +32,7 @@ const settingsSchema = z.object({
   apiKey: z.string().trim().min(10).max(200).nullish(),
   defaultModel: z.string().trim().max(120).nullish(),
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullish(),
+  agentContext: z.string().max(20_000, 'O contexto passa de 20 mil caracteres').nullish(),
 });
 
 const listQuery = z.object({ all: z.enum(['0', '1']).optional() });

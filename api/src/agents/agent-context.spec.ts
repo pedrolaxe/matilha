@@ -70,6 +70,18 @@ describe('buildPrompt', () => {
     ]);
   });
 
+  it('contexto da empresa entra antes das instruções do agente; vazio não aparece', () => {
+    const base = { agent, tenantName: 'Reserva', where: 'x', directory: dir, history: [] };
+    const [withContext] = buildPrompt({ ...base, companyContext: '  Grupo Prime: prime.sync (base main)  ' });
+    expect(withContext.content.startsWith('# Contexto da empresa Reserva')).toBe(true);
+    expect(withContext.content.indexOf('Grupo Prime: prime.sync (base main)')).toBeLessThan(
+      withContext.content.indexOf('Você refina histórias.'),
+    );
+    const [without] = buildPrompt({ ...base, companyContext: null });
+    expect(without.content).not.toContain('Contexto da empresa');
+    expect(without.content.startsWith('Você refina histórias.')).toBe(true);
+  });
+
   it('sem permissão para chamar agentes, não lista os outros', () => {
     const [system] = buildPrompt({ agent: { ...agent, canMentionAgents: false }, tenantName: 'S', where: 'x', directory: dir, history: [] });
     expect(system.content).toContain('Não chame outros agentes.');

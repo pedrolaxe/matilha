@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CircleAlertIcon, ExternalLinkIcon, ShieldQuestionIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CircleAlertIcon, ExternalLinkIcon, ShieldQuestionIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
@@ -24,6 +26,9 @@ export function ApprovalCard({ approval }: { approval: ToolApproval }) {
   const canDecide = isAdmin || approval.requestedForId === me.user.id;
   const requester = approval.requestedForId ? directory.get("user", approval.requestedForId)?.name : null;
   const decider = approval.decidedById ? directory.get("user", approval.decidedById)?.name ?? "alguém" : null;
+  // Prévia controlada: abre enquanto espera decisão e depois fica como a pessoa deixar
+  // (defaultOpen mudando com o status gera aviso do Base UI).
+  const [previewOpen, setPreviewOpen] = useState(approval.status === "PENDING");
 
   const decide = useMutation({
     mutationFn: (action: "approve" | "reject") => call<ChatMessage>(`/approvals/${approval.id}/${action}`, { method: "POST" }),
@@ -50,6 +55,20 @@ export function ApprovalCard({ approval }: { approval: ToolApproval }) {
           {approval.status === "REJECTED" && <>Recusado por {decider}</>}
           {approval.status === "FAILED" && <>Falhou: {approval.error}</>}
         </ItemDescription>
+        {approval.preview && (
+          // Aberto enquanto espera decisão: é o que a pessoa está aprovando.
+          <Collapsible open={previewOpen} onOpenChange={setPreviewOpen} className="mt-1 w-full">
+            <CollapsibleTrigger className="group/preview flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+              <ChevronRightIcon className="size-3.5 transition-transform group-data-[panel-open]/preview:rotate-90" />
+              Conteúdo
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-1.5 max-h-80 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                {approval.preview}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
       </ItemContent>
       <ItemActions>
         {approval.status === "PENDING" && canDecide ? (

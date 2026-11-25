@@ -12,10 +12,11 @@ export function Brand() {
   );
 }
 
-/** Layout centralizado das telas de entrada. */
-export function AuthLayout({ children }: { children: React.ReactNode }) {
+/** Layout centralizado das telas de entrada; `backdrop` fica atrás de tudo (ex.: o fundo em ASCII do login). */
+export function AuthLayout({ children, backdrop }: { children: React.ReactNode; backdrop?: React.ReactNode }) {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-6 p-6">
+    <main className="relative isolate flex flex-1 flex-col items-center justify-center gap-6 overflow-hidden p-6">
+      {backdrop && <div className="absolute inset-0 -z-10">{backdrop}</div>}
       <Brand />
       <div className="w-full max-w-sm">{children}</div>
     </main>

@@ -113,6 +113,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
     socket.on("tasks.changed", () => queryClient.invalidateQueries({ queryKey: ["tenant", slug, "tasks"] }));
     socket.on("agent.changed", () => queryClient.invalidateQueries({ queryKey: ["tenant", slug, "agents"] }));
+    // Alguém mudou o nome: membros, canais e mensagens trazem o nome embutido.
+    socket.on("member.changed", () => queryClient.invalidateQueries({ queryKey: ["tenant", slug] }));
     socket.on("message.deleted", (payload: { id: string; channelId: string; parentId: string | null }) =>
       markMessageDeleted(queryClient, slug, payload)
     );

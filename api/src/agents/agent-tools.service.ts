@@ -83,6 +83,13 @@ export class AgentToolsService {
     }
 
     if (bound.tool.requiresApproval) {
+      // A prévia também valida os argumentos: erro volta para o modelo, sem criar aprovação.
+      let preview: string | null = null;
+      try {
+        preview = bound.tool.preview?.(bound.config, args) ?? null;
+      } catch (e) {
+        return JSON.stringify({ error: (e as Error).message });
+      }
       const approval = await this.prisma.toolApproval.create({
         data: {
           tenantId: ctx.tenantId,
@@ -91,6 +98,7 @@ export class AgentToolsService {
           integration: bound.integration,
           tool: call.name,
           summary: bound.tool.describe?.(args) ?? call.name,
+          preview,
           args: args as Prisma.InputJsonValue,
           requestedForId: ctx.requestedForId,
         },

@@ -1,6 +1,7 @@
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { NotificationsBell } from "./notifications";
 
-/** Cabeçalho das páginas do workspace (no print: "# general"). */
+/** Cabeçalho das páginas do workspace (no print: "# general"), com o sino de notificações à direita. */
 export function PageHeader({
   title,
   description,
@@ -20,7 +21,10 @@ export function PageHeader({
         <h1 className="truncate font-semibold">{title}</h1>
         {description && <span className="truncate text-sm text-muted-foreground">{description}</span>}
       </div>
-      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+      <div className="ml-auto flex items-center gap-2">
+        {actions}
+        <NotificationsBell />
+      </div>
     </header>
   );
 }

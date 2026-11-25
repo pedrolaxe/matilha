@@ -16,7 +16,12 @@ import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-con
 import type { Task, TaskFilter, TasksResult } from "@/lib/types";
 import { StatusBadge, TaskDialog, TaskSheet } from "./task-panels";
 
-const FILTER_LABEL: Record<TaskFilter, string> = { mine: "Minhas", sprint: "Sprint atual", all: "Todas" };
+const FILTER_LABEL: Record<TaskFilter, string> = {
+  mine: "Minhas",
+  "mine-sprint": "Minhas da sprint",
+  sprint: "Sprint atual",
+  all: "Todas",
+};
 const COLUMNS: { category: Task["statusCategory"]; label: string }[] = [
   { category: "todo", label: "A fazer" },
   { category: "doing", label: "Em andamento" },
@@ -112,7 +117,9 @@ export function TasksView() {
               </EmptyMedia>
               <EmptyTitle>Nenhuma tarefa</EmptyTitle>
               <EmptyDescription>
-                {activeFilter === "mine"
+                {activeFilter === "mine-sprint"
+                  ? "Nada atribuído a você na sprint aberta do Jira."
+                  : activeFilter === "mine"
                   ? provider?.key === "jira"
                     ? "Nada atribuído a você no Jira (a conta é achada pelo seu e-mail)."
                     : "Nada atribuído a você. Veja em “Todas”."

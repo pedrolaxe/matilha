@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArchiveIcon, BotIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon, UsersIcon } from "lucide-react";
@@ -22,6 +23,8 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Conversation } from "@/components/chat/conversation";
+import { useConfirm } from "@/components/confirm-dialog";
+import { EditTopicDialog } from "@/components/workspace/channel-dialogs";
 import { NotifyLevelSubmenu } from "@/components/workspace/notifications";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
@@ -100,11 +103,8 @@ function ChannelConversation({ channelId }: { channelId: string }) {
     },
     onError: (e) => toast.error(e.message),
   });
-  const setTopic = useMutation({
-    mutationFn: (topic: string) => call(`/channels/${channelId}`, { method: "PATCH", body: { topic } }),
-    onSuccess: refresh,
-    onError: (e) => toast.error(e.message),
-  });
+  const [editingTopic, setEditingTopic] = useState(false);
+  const confirm = useConfirm();
 
   if (detail.isPending) {
     return (
@@ -139,12 +139,7 @@ function ChannelConversation({ channelId }: { channelId: string }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
                 <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      const topic = window.prompt("Tópico do canal", channel.topic ?? "");
-                      if (topic !== null) setTopic.mutate(topic);
-                    }}
-                  >
+                  <DropdownMenuItem onClick={() => setEditingTopic(true)}>
                     <PencilIcon />
                     Editar tópico
                   </DropdownMenuItem>
@@ -162,8 +157,14 @@ function ChannelConversation({ channelId }: { channelId: string }) {
                     <DropdownMenuGroup>
                       <DropdownMenuItem
                         variant="destructive"
-                        onClick={() => {
-                          if (window.confirm(`Arquivar #${channel.name}? Ninguém mais poderá escrever nele.`)) archive.mutate();
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: `Arquivar #${channel.name}?`,
+                            description: "O canal sai da sidebar e ninguém mais poderá escrever nele.",
+                            confirmLabel: "Arquivar",
+                            destructive: true,
+                          });
+                          if (ok) archive.mutate();
                         }}
                       >
                         <ArchiveIcon />
@@ -175,6 +176,12 @@ function ChannelConversation({ channelId }: { channelId: string }) {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          <EditTopicDialog
+            open={editingTopic}
+            onOpenChange={setEditingTopic}
+            channel={channel}
+            onSaved={() => void refresh()}
+          />
         </>
       }
     />

@@ -1,3 +1,4 @@
+import { AsciiBackdrop } from "@/components/ascii-backdrop";
 import { AuthLayout } from "@/components/brand";
 import { LoginForm } from "./login-form";
 
@@ -6,7 +7,7 @@ export const instant = false;
 
 export default function LoginPage() {
   return (
-    <AuthLayout>
+    <AuthLayout backdrop={<AsciiBackdrop />}>
       <LoginForm />
     </AuthLayout>
   );

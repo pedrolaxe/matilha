@@ -36,7 +36,7 @@ test("login, mensagem, busca e notificações", async ({ page, request }) => {
   await expect(page).toHaveURL(/\?m=/);
 
   await page.getByRole("button", { name: /Notificações/ }).click();
-  await expect(page.getByText(/não lidas|Tudo em dia/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Marcar todas como lidas" })).toBeVisible();
 
   // Limpa a mensagem pela API.
   const login = await request.post(`${API}/auth/login`, { data: { email, password } });

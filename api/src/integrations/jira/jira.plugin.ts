@@ -92,9 +92,13 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   ) {
     this.configSchema = buildSchema(config.get('NODE_ENV', { infer: true }) === 'production');
     this.redisPrefix = config.get('REDIS_PREFIX', { infer: true });
+    this.gatewayUrl = config.get('JIRA_GATEWAY_URL', { infer: true }).replace(/\/+$/, '');
   }
 
   private readonly redisPrefix: string;
+  private readonly gatewayUrl: string;
+  /** Conta → endereço que aceita as credenciais (o site ou o gateway). */
+  private readonly bases = new Map<string, Promise<string>>();
 
   async testConnection(cfg: JiraConfig) {
     const me = await this.request<{ displayName: string }>(cfg, '/rest/api/3/myself');
@@ -102,7 +106,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   }
 
   readonly tasks = {
-    filters: ['mine', 'sprint', 'all'] as const satisfies TaskQuery['filter'][],
+    filters: ['mine', 'mine-sprint', 'sprint', 'all'] as const satisfies TaskQuery['filter'][],
     list: (cfg: JiraConfig, query: TaskQuery) => this.listTasks(cfg, query),
     get: async (cfg: JiraConfig, key: string) => {
       if (!ISSUE_KEY.test(key)) return null;
@@ -205,12 +209,12 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
 
   private async listTasks(cfg: JiraConfig, query: TaskQuery): Promise<TaskDto[]> {
     const clauses: string[] = [this.textClause(query.search ?? '')];
-    if (query.filter === 'mine') {
+    if (query.filter === 'mine' || query.filter === 'mine-sprint') {
       const accountId = await this.accountIdFor(cfg, query.userEmail);
       if (!accountId) return [];
       clauses.push(`assignee = "${accountId}"`);
     }
-    if (query.filter === 'sprint') clauses.push('sprint in openSprints()');
+    if (query.filter === 'sprint' || query.filter === 'mine-sprint') clauses.push('sprint in openSprints()');
     const issues = await this.search(cfg, this.jql(cfg, clauses), 50);
     return issues.map((i) => this.toTask(cfg, i, false));
   }
@@ -287,7 +291,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
 
   /** Cache de 60 s por conta do Jira (as respostas dependem das permissões dela). */
   private async cached<T>(cfg: JiraConfig, key: string, load: () => Promise<T>): Promise<T> {
-    const account = createHash('sha256').update(`${cfg.siteUrl}|${cfg.email}|${cfg.apiToken}`).digest('hex').slice(0, 16);
+    const account = this.accountKey(cfg);
     const redisKey = `${this.redisPrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
     const hit = await this.redis.client.get(redisKey);
     if (hit) return JSON.parse(hit) as T;
@@ -296,11 +300,18 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
     return value;
   }
 
-  private async request<T>(cfg: JiraConfig, path: string, init: RequestInit = {}, nullOn404 = false): Promise<T> {
+  private site(cfg: JiraConfig) {
+    return cfg.siteUrl.replace(/\/+$/, '');
+  }
+
+  private accountKey(cfg: JiraConfig) {
+    return createHash('sha256').update(`${cfg.siteUrl}|${cfg.email}|${cfg.apiToken}`).digest('hex').slice(0, 16);
+  }
+
+  private async send(cfg: JiraConfig, base: string, path: string, init: RequestInit) {
     const auth = Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString('base64');
-    let res: Response;
     try {
-      res = await fetch(`${cfg.siteUrl.replace(/\/+$/, '')}${path}`, {
+      return await fetch(`${base}${path}`, {
         ...init,
         headers: {
           Authorization: `Basic ${auth}`,
@@ -312,8 +323,66 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
     } catch (e) {
       throw new IntegrationError(`Não consegui falar com o Jira: ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * Token com escopos (o tipo novo do id.atlassian.com) não vale no endereço do
+   * site, só pelo gateway `api.atlassian.com/ex/jira/<cloudId>`. O cloudId vem
+   * do `/_edge/tenant_info`, que é público.
+   */
+  private async gatewayBase(cfg: JiraConfig): Promise<string | null> {
+    try {
+      const res = await fetch(`${this.site(cfg)}/_edge/tenant_info`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return null;
+      const { cloudId } = (await res.json()) as { cloudId?: string };
+      return cloudId && /^[0-9a-f-]{36}$/i.test(cloudId) ? `${this.gatewayUrl}/ex/jira/${cloudId}` : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Endereço que aceita essas credenciais: o site ou o gateway. Precisa ser
+   * descoberto antes, e não no primeiro 401: com token de escopos, o site
+   * responde a busca como anônimo (200 e lista vazia) em vez de recusar.
+   * O `/myself` não tem anônimo, então serve de prova.
+   */
+  private resolveBase(cfg: JiraConfig): Promise<string> {
+    const account = this.accountKey(cfg);
+    let pending = this.bases.get(account);
+    if (!pending) {
+      const forget = () => this.bases.delete(account);
+      pending = (async () => {
+        const site = this.site(cfg);
+        if ((await this.send(cfg, site, '/rest/api/3/myself', {})).status !== 401) return site;
+        const gateway = await this.gatewayBase(cfg);
+        if (gateway && (await this.send(cfg, gateway, '/rest/api/3/myself', {})).status !== 401) return gateway;
+        // Ninguém aceitou: a chamada vai dar o 401 com a mensagem certa, e a próxima tenta de novo.
+        forget();
+        return site;
+      })();
+      // Erro de rede: tenta de novo na próxima chamada.
+      pending.catch(forget);
+      this.bases.set(account, pending);
+    }
+    return pending;
+  }
+
+  private async request<T>(cfg: JiraConfig, path: string, init: RequestInit = {}, nullOn404 = false): Promise<T> {
+    const res = await this.send(cfg, await this.resolveBase(cfg), path, init);
     if (res.status === 404 && nullOn404) return null as T;
-    if (res.status === 401 || res.status === 403) throw new IntegrationError('O Jira recusou as credenciais (e-mail ou API token).');
+    if (res.status === 401) {
+      const body = (await res.json().catch(() => null)) as { message?: string } | null;
+      if (body?.message?.toLowerCase().includes('scope')) {
+        throw new IntegrationError(
+          'O token não tem os escopos necessários. Crie um com read:jira-user, read:jira-work e write:jira-work (ou um token sem escopos).',
+        );
+      }
+      throw new IntegrationError(
+        'O Jira recusou as credenciais. Confira se o e-mail é o da conta Atlassian que criou o token e se o token não expirou ou foi revogado.',
+      );
+    }
+    if (res.status === 403) throw new IntegrationError('A conta do Jira não tem permissão para isso.');
     if (res.status === 429) {
       throw new IntegrationError(`O Jira pediu para esperar ${res.headers.get('retry-after') ?? 'alguns'} segundos.`);
     }

@@ -18,7 +18,7 @@ export interface TaskDto {
   updatedAt: string;
 }
 
-export type TaskFilter = 'mine' | 'sprint' | 'all';
+export type TaskFilter = 'mine' | 'mine-sprint' | 'sprint' | 'all';
 
 export interface TaskQuery {
   filter: TaskFilter;
@@ -44,6 +44,12 @@ export interface AgentTool<C> {
   requiresApproval: boolean;
   /** Frase do que vai acontecer, mostrada no cartão de aprovação. */
   describe?(args: Record<string, unknown>): string;
+  /**
+   * Conteúdo completo mostrado no cartão de aprovação (ex.: o arquivo que vai
+   * ser gravado). Pode lançar IntegrationError: o erro volta para o modelo e
+   * nenhuma aprovação é criada.
+   */
+  preview?(config: C, args: Record<string, unknown>): string;
   run(config: C, args: Record<string, unknown>): Promise<unknown>;
 }
 
@@ -67,6 +73,11 @@ export interface IntegrationPlugin<C = Record<string, unknown>> {
   testConnection(config: C): Promise<ConnectionResult>;
   tasks?: TasksProvider<C>;
   tools?: AgentTool<C>[];
+  /**
+   * Empresas que podem usar o plugin (pelo slug). Sem o método, todas. Plugins
+   * que mexem em recurso do servidor (ex.: uma pasta local) restringem aqui.
+   */
+  availableFor?(tenantSlug: string): boolean;
   /** Detecta referências a itens no texto do chat (ex.: PROJ-123). */
   previewPattern?: RegExp;
 }
