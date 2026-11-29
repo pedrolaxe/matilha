@@ -308,9 +308,17 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface Sprint {
+  name: string;
+  startDate: string | null;
+  endDate: string | null;
+}
+
 export interface TasksResult {
   provider: { key: string; name: string; filters: TaskFilter[]; editable: boolean };
   tasks: Task[];
+  /** Só nos filtros de sprint: as sprints abertas, com o período. */
+  sprints?: Sprint[];
 }
 
 export interface SearchMessageHit {

@@ -173,13 +173,46 @@ describe('AgentRunnerProcessor', () => {
     expect(triggers.fromAgent).not.toHaveBeenCalled();
   });
 
-  it('modelo pedindo ferramenta para sempre: para depois de 4 rodadas e responde sem ferramentas', async () => {
+  it('modelo pedindo ferramenta para sempre: para depois de 6 rodadas, avisa que acabaram e responde sem ferramentas', async () => {
     const llm = new ScriptedLlm([[toolCall('jira_search')]]);
     await runner(llm).process(job);
-    expect(tools.execute).toHaveBeenCalledTimes(4);
-    expect(llm.requests).toHaveLength(5);
-    expect(llm.requests.at(-1)?.tools).toBeUndefined();
+    expect(tools.execute).toHaveBeenCalledTimes(6);
+    expect(llm.requests).toHaveLength(7);
+    const last = llm.requests.at(-1)!;
+    expect(last.tools).toBeUndefined();
+    expect(last.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('Responda agora com o que já tem') });
     expect(messages.finish.mock.calls[0][2]).toBe('DONE');
+  });
+
+  it('resposta cortada no max_tokens: pede para continuar e emenda o texto sem separador', async () => {
+    const llm = new ScriptedLlm([
+      [text('Pedro Laxe (board'), { type: 'finish', reason: 'length' }],
+      [text(' NOW): 4 tarefas.'), { type: 'finish', reason: 'stop' }],
+    ]);
+    await runner(llm).process(job);
+    expect(llm.requests).toHaveLength(2);
+    expect(llm.requests[1].messages.slice(-2)).toEqual([
+      { role: 'assistant', content: 'Pedro Laxe (board' },
+      { role: 'user', content: expect.stringContaining('Continue exatamente de onde parou') },
+    ]);
+    expect(messages.finish.mock.calls[0][1]).toBe('Pedro Laxe (board NOW): 4 tarefas.');
+  });
+
+  it('cortada de novo depois das continuações: termina com o aviso do limite', async () => {
+    const llm = new ScriptedLlm([[text('parte'), { type: 'finish', reason: 'length' }]]);
+    await runner(llm).process(job);
+    expect(llm.requests).toHaveLength(3); // a original e duas continuações
+    const content = messages.finish.mock.calls[0][1] as string;
+    expect(content.startsWith('parteparteparte')).toBe(true);
+    expect(content).toContain('passou do limite de');
+  });
+
+  it('consultou e voltou sem texto no fim: avisa em vez de parecer que sumiu', async () => {
+    const llm = new ScriptedLlm([[text('Vou fechar a contagem.'), toolCall('jira_search')], []]);
+    await runner(llm).process(job);
+    expect(messages.finish.mock.calls[0][1]).toBe(
+      'Vou fechar a contagem.\n\n_(não consegui fechar a resposta depois das consultas: peça para continuar)_',
+    );
   });
 
   it('resultado da ferramenta volta para o modelo na rodada seguinte', async () => {

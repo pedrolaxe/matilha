@@ -24,6 +24,8 @@ export const envSchema = z.object({
   // Pasta de planos da Harness Central (ex.: C:/Users/<você>/.claude/harness/plans). Vazio = plugin Harness desligado.
   // Base da API do Azure DevOps (o e2e aponta para um servidor falso).
   AZURE_DEVOPS_URL: z.string().url().default('https://dev.azure.com'),
+  // Base fixa da API do Sentry (só o e2e usa, com um Sentry falso). Vazio = sai da região configurada.
+  SENTRY_URL: z.string().url().optional(),
   HARNESS_PLANS_DIR: z.string().optional(),
   // Empresas (slugs, separados por vírgula) que podem usar essa pasta. Vazio = nenhuma: a pasta é de uma pessoa.
   HARNESS_TENANTS: z.string().optional(),

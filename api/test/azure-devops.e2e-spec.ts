@@ -56,6 +56,9 @@ function fakeAzure(calls: Call[]) {
       }
       const path = decodeURIComponent(url.pathname);
       if (path === '/ARECO/_apis/projects/AReCO') return send(200, { name: 'AReCO' });
+      if (path === '/ARECO/AReCO/Time Now/_apis/work/teamsettings/iterations' && url.searchParams.get('$timeframe') === 'current') {
+        return send(200, { value: [{ name: 'Sprint 12', attributes: { startDate: '2026-11-24T00:00:00Z', finishDate: '2026-12-05T00:00:00Z' } }] });
+      }
       if (/^\/ARECO\/AReCO(\/Time Now)?\/_apis\/wit\/wiql$/.test(path)) return send(200, { workItems: [{ id: 101 }, { id: 102 }] });
       if (path === '/ARECO/_apis/wit/workitems') {
         const ids = (url.searchParams.get('ids') ?? '').split(',').map(Number);
@@ -186,7 +189,8 @@ describe('Azure DevOps (e2e)', () => {
 
     // Minhas da sprint: responsável pelo e-mail e @CurrentIteration pelo time.
     calls.length = 0;
-    await get('/tasks?filter=mine-sprint').expect(200);
+    const mineSprint = await get('/tasks?filter=mine-sprint').expect(200);
+    expect(mineSprint.body.sprints).toEqual([{ name: 'Sprint 12', startDate: '2026-11-24T00:00:00Z', endDate: '2026-12-05T00:00:00Z' }]);
     const sprint = calls.find((c) => c.path.includes('/wit/wiql'))!;
     expect(sprint.path.startsWith('/ARECO/AReCO/Time Now/_apis/wit/wiql')).toBe(true);
     expect(sprint.body?.query).toContain(`[System.AssignedTo] = '${process.env.SEED_ADMIN_EMAIL}'`);

@@ -116,6 +116,9 @@ function Messages({
             {messages.map((message, i) => {
               const prev = messages[i - 1];
               const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
+              // Apagadas seguidas no mesmo dia viram uma linha só ("3 mensagens apagadas").
+              if (message.deleted && !newDay && prev?.deleted) return null;
+              const deletedCount = message.deleted ? deletedRun(messages, i) : 0;
               return (
                 <Fragment key={message.id}>
                   {newDay && (
@@ -132,6 +135,7 @@ function Messages({
                     <MessageItem
                       message={message}
                       compact={!newDay && isContinuation(prev, message)}
+                      deletedCount={deletedCount}
                       onOpenThread={onOpenThread}
                     />
                   </MessageScrollerItem>
@@ -144,6 +148,14 @@ function Messages({
       </MessageScroller>
     </MessageScrollerProvider>
   );
+}
+
+/** Quantas apagadas seguidas, no mesmo dia, começam na posição `start`. */
+function deletedRun(messages: ChatMessage[], start: number) {
+  const day = new Date(messages[start].createdAt).toDateString();
+  let end = start;
+  while (messages[end + 1]?.deleted && new Date(messages[end + 1].createdAt).toDateString() === day) end++;
+  return end - start + 1;
 }
 
 /** Carrega a página anterior quando a rolagem chega ao topo. */

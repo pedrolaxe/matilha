@@ -27,11 +27,20 @@ export interface TaskQuery {
   userEmail: string;
 }
 
+/** Sprint aberta, para mostrar "de quando a quando" nos filtros de sprint. */
+export interface SprintInfo {
+  name: string;
+  startDate: string | null;
+  endDate: string | null;
+}
+
 export interface TasksProvider<C> {
   /** Filtros que o provider entende; "sprint" só faz sentido em alguns. */
   filters: TaskFilter[];
   list(config: C, query: TaskQuery): Promise<TaskDto[]>;
   get(config: C, key: string): Promise<TaskDto | null>;
+  /** Sprints abertas agora (pode haver mais de uma, uma por board/time). */
+  currentSprints?(config: C): Promise<SprintInfo[]>;
 }
 
 /** Ferramenta que um agente pode chamar (tool calling do OpenRouter). */

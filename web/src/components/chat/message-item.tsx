@@ -35,12 +35,15 @@ export function formatTime(iso: string) {
 export const MessageItem = memo(function MessageItem({
   message,
   compact = false,
+  deletedCount = 1,
   onOpenThread,
   inThread = false,
 }: {
   message: ChatMessage;
   /** Continuação do mesmo autor: esconde avatar e nome. */
   compact?: boolean;
+  /** Apagada que representa outras seguidas (a lista junta numa linha só). */
+  deletedCount?: number;
   onOpenThread?: (messageId: string) => void;
   inThread?: boolean;
 }) {
@@ -87,7 +90,9 @@ export const MessageItem = memo(function MessageItem({
       <Message className={cn("px-4 py-1", compact && "pl-14")}>
         {!compact && <MessageAvatar className="self-start bg-transparent" />}
         <MessageContent>
-          <p className="text-sm text-muted-foreground italic">Mensagem apagada.</p>
+          <p className="text-sm text-muted-foreground italic">
+            {deletedCount > 1 ? `${deletedCount} mensagens apagadas.` : "Mensagem apagada."}
+          </p>
         </MessageContent>
       </Message>
     );

@@ -6,7 +6,7 @@ import { ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MessagePreview } from "@/components/chat/message-preview";
 import { formatTime } from "@/components/chat/message-item";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantQuery } from "@/components/workspace/workspace-context";
 import type { MessageWithChannel } from "@/lib/types";
 
@@ -16,7 +16,7 @@ export function ThreadsView() {
   return (
     <>
       <PageHeader title="Threads" icon={<MessagesSquareIcon className="size-4" />} />
-      <div className="flex flex-col gap-3 overflow-y-auto p-6">
+      <PageBody className="gap-3">
         {threads.isPending && [0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full" />)}
         {threads.data?.length === 0 && (
           <Empty>
@@ -47,7 +47,7 @@ export function ThreadsView() {
             />
           ))}
         </ItemGroup>
-      </div>
+      </PageBody>
     </>
   );
 }

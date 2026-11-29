@@ -24,7 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { IntegrationIcon } from "@/components/integrations/integration-icon";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Integration, TasksSourceInfo } from "@/lib/types";
 
@@ -37,7 +37,7 @@ export function IntegrationsView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Integrações" icon={<BlocksIcon />} />
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4 md:p-6">
+      <PageBody>
         {tasksSource.data && <TasksSourceCard info={tasksSource.data} />}
         {integrations.isPending ? (
           <Skeleton className="h-48 w-full max-w-md" />
@@ -61,7 +61,7 @@ export function IntegrationsView() {
             </Card>
           </div>
         )}
-      </div>
+      </PageBody>
       {configuring && (
         <ConfigDialog
           // Remonta ao trocar de integração, para o formulário começar do salvo.

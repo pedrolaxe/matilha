@@ -8,6 +8,7 @@ import {
   IntegrationError,
   type AgentTool,
   type IntegrationPlugin,
+  type SprintInfo,
   type TaskDto,
   type TaskQuery,
 } from '../integration-plugin.js';
@@ -108,6 +109,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   readonly tasks = {
     filters: ['mine', 'mine-sprint', 'sprint', 'all'] as const satisfies TaskQuery['filter'][],
     list: (cfg: JiraConfig, query: TaskQuery) => this.listTasks(cfg, query),
+    currentSprints: (cfg: JiraConfig) => this.currentSprints(cfg),
     get: async (cfg: JiraConfig, key: string) => {
       if (!ISSUE_KEY.test(key)) return null;
       const issue = await this.cached(cfg, `issue:${key}`, () =>
@@ -233,6 +235,35 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
     if (!text) return '';
     if (ISSUE_KEY.test(text.toUpperCase())) return `key = ${text.toUpperCase()}`;
     return `text ~ "${text.replace(/["\\]/g, ' ').slice(0, 100)}"`;
+  }
+
+  /**
+   * Sprints ativas das issues do filtro: o campo Sprint (id varia por site, por
+   * isso é descoberto pelo tipo) traz nome e datas. Não precisa saber o board.
+   */
+  private async currentSprints(cfg: JiraConfig): Promise<SprintInfo[]> {
+    const field = await this.cached(cfg, 'field:sprint', async () => {
+      const fields = await this.request<{ id: string; schema?: { custom?: string } }[]>(cfg, '/rest/api/3/field');
+      return fields.find((f) => f.schema?.custom === 'com.pyxis.greenhopper.jira:gh-sprint')?.id ?? null;
+    });
+    if (!field) return [];
+    const jql = this.jql(cfg, ['sprint in openSprints()']);
+    const params = new URLSearchParams({ jql, maxResults: '100', fields: field });
+    const issues = await this.cached(cfg, `sprints:${jql}`, async () => {
+      const res = await this.request<{ issues: { fields: Record<string, unknown> }[] }>(cfg, `/rest/api/3/search/jql?${params}`);
+      return res.issues ?? [];
+    });
+    type RawSprint = { id: number; name: string; state?: string; startDate?: string; endDate?: string };
+    const active = new Map<number, SprintInfo>();
+    for (const issue of issues) {
+      const value = issue.fields[field];
+      for (const s of (Array.isArray(value) ? value : []) as RawSprint[]) {
+        if (s.state === 'active' && !active.has(s.id)) {
+          active.set(s.id, { name: s.name, startDate: s.startDate ?? null, endDate: s.endDate ?? null });
+        }
+      }
+    }
+    return [...active.values()].sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''));
   }
 
   private search(cfg: JiraConfig, jql: string, max: number) {

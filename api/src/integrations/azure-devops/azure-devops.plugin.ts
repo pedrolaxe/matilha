@@ -6,6 +6,7 @@ import {
   IntegrationError,
   type AgentTool,
   type IntegrationPlugin,
+  type SprintInfo,
   type TaskDto,
   type TaskFilter,
   type TaskQuery,
@@ -171,6 +172,15 @@ export class AzureDevOpsPlugin implements IntegrationPlugin<AzureDevOpsConfig> {
   readonly tasks = {
     filters: ['mine', 'mine-sprint', 'sprint', 'all'] as TaskFilter[],
     list: (cfg: AzureDevOpsConfig, query: TaskQuery) => this.listTasks(cfg, query),
+    /** Iteração atual do time (sem time configurado não há sprint atual). */
+    currentSprints: async (cfg: AzureDevOpsConfig): Promise<SprintInfo[]> => {
+      if (!cfg.team) return [];
+      const data = await this.request<{ value: { name: string; attributes?: { startDate?: string; finishDate?: string } }[] }>(
+        cfg,
+        `${this.project(cfg)}/${encodeURIComponent(cfg.team)}/_apis/work/teamsettings/iterations?$timeframe=current&${API}`,
+      );
+      return data.value.map((i) => ({ name: i.name, startDate: i.attributes?.startDate ?? null, endDate: i.attributes?.finishDate ?? null }));
+    },
     get: async (cfg: AzureDevOpsConfig, key: string) => {
       const id = Number(key.replace(/^#/, ''));
       if (!Number.isInteger(id) || id <= 0) return null;

@@ -36,7 +36,9 @@ export type ChatChunk =
   | { type: 'delta'; text: string }
   | { type: 'usage'; usage: ChatUsage }
   /** O modelo pediu ferramentas; vem uma vez, no fim da rodada. */
-  | { type: 'tool_calls'; calls: ToolCall[] };
+  | { type: 'tool_calls'; calls: ToolCall[] }
+  /** Por que a rodada acabou: "length" = bateu no max_tokens (resposta cortada). */
+  | { type: 'finish'; reason: string };
 
 export interface ModelInfo {
   id: string;
@@ -105,6 +107,8 @@ export class OpenRouterClient extends LlmClient {
         if (chunk.error) throw new LlmError(chunk.error.message);
         const delta = chunk.choices?.[0]?.delta;
         if (delta?.content) yield { type: 'delta', text: delta.content };
+        const finish = chunk.choices?.[0]?.finish_reason;
+        if (finish) yield { type: 'finish', reason: finish };
         for (const part of delta?.tool_calls ?? []) {
           const call = calls.get(part.index) ?? { id: '', name: '', arguments: '' };
           if (part.id) call.id = part.id;
@@ -157,6 +161,7 @@ async function errorMessage(res: Response) {
 interface OpenRouterChunk {
   error?: { message: string };
   choices?: {
+    finish_reason?: string | null;
     delta?: {
       content?: string;
       tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];

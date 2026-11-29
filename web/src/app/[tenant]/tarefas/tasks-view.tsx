@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { KanbanIcon, ListIcon, ListTodoIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { CalendarRangeIcon, KanbanIcon, ListIcon, ListTodoIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -13,7 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserAvatar } from "@/components/avatars";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
-import type { Task, TaskFilter, TasksResult } from "@/lib/types";
+import type { Sprint, Task, TaskFilter, TasksResult } from "@/lib/types";
 import { StatusBadge, TaskDialog, TaskSheet } from "./task-panels";
 
 const FILTER_LABEL: Record<TaskFilter, string> = {
@@ -103,6 +103,10 @@ export function TasksView() {
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
+
+      {(activeFilter === "sprint" || activeFilter === "mine-sprint") && result.data?.sprints && (
+        <SprintBar sprints={result.data.sprints} />
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto p-4">
         {result.isPending ? (
@@ -204,5 +208,52 @@ function Assignee({ task, compact }: { task: Task; compact?: boolean }) {
       <UserAvatar name={task.assignee.name} avatarUrl={task.assignee.avatarUrl} size="sm" />
       {!compact && <span className="truncate">{task.assignee.name}</span>}
     </span>
+  );
+}
+
+const DAY = 86_400_000;
+// As datas vêm em UTC (o Azure DevOps manda meia-noite UTC): formatar em UTC evita mostrar o dia anterior.
+const dayMonth = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", timeZone: "UTC" });
+
+function sprintPeriod(sprint: Sprint) {
+  if (!sprint.startDate || !sprint.endDate) return null;
+  const start = new Date(sprint.startDate);
+  const end = new Date(sprint.endDate);
+  const today = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+  const endDay = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  const left = Math.round((endDay - today) / DAY);
+  const remaining = left < 0 ? "encerrada" : left === 0 ? "termina hoje" : left === 1 ? "falta 1 dia" : `faltam ${left} dias`;
+  return { range: `${dayMonth.format(start)} a ${dayMonth.format(end)}`, remaining, overdue: left < 0 };
+}
+
+/** Faixa abaixo dos filtros: de quando a quando vai a sprint (uma linha por sprint aberta). */
+function SprintBar({ sprints }: { sprints: Sprint[] }) {
+  return (
+    <div className="flex flex-col gap-1 border-b bg-muted/30 px-4 py-2 text-sm">
+      {sprints.length === 0 ? (
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <CalendarRangeIcon className="size-4" />
+          Nenhuma sprint aberta agora.
+        </span>
+      ) : (
+        sprints.map((sprint) => {
+          const period = sprintPeriod(sprint);
+          return (
+            <span key={sprint.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <CalendarRangeIcon className="size-4 text-muted-foreground" />
+              <span className="font-medium">{sprint.name}</span>
+              {period ? (
+                <>
+                  <span className="text-muted-foreground">{period.range}</span>
+                  <Badge variant={period.overdue ? "destructive" : "secondary"}>{period.remaining}</Badge>
+                </>
+              ) : (
+                <span className="text-muted-foreground">sem datas definidas</span>
+              )}
+            </span>
+          );
+        })
+      )}
+    </div>
   );
 }

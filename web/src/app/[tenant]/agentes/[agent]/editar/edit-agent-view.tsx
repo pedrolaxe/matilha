@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { PencilIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentForm } from "@/components/agents/agent-form";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent, AgentDetail } from "@/lib/types";
 import { AdminOnly } from "../../admin-only";
@@ -20,7 +20,7 @@ export function EditAgentView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title={detail.data?.name ?? "Editar agente"} icon={<PencilIcon />} />
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
+      <PageBody>
         {!isAdmin ? (
           <AdminOnly />
         ) : agents.isPending || (id && detail.isPending) ? (
@@ -30,7 +30,7 @@ export function EditAgentView() {
         ) : (
           <AgentForm key={detail.data.id} agent={detail.data} defaultModel={detail.data.model} />
         )}
-      </div>
+      </PageBody>
     </div>
   );
 }

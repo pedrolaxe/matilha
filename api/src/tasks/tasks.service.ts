@@ -43,9 +43,16 @@ export class TasksService {
     if (active) {
       const tasks = active.plugin.tasks!;
       const email = await this.userEmail(userId);
+      const sprintFilter = filter === 'sprint' || filter === 'mine-sprint';
+      const [list, sprints] = await Promise.all([
+        this.guard(() => tasks.list(active.config, { filter, search, userEmail: email })),
+        // Período da sprint é informação extra: se falhar, a lista aparece sem ele.
+        sprintFilter && tasks.currentSprints ? tasks.currentSprints(active.config).catch(() => []) : Promise.resolve(undefined),
+      ]);
       return {
         provider: { key: active.plugin.key, name: active.plugin.name, filters: tasks.filters, editable: false },
-        tasks: await this.guard(() => tasks.list(active.config, { filter, search, userEmail: email })),
+        tasks: list,
+        ...(sprints && { sprints }),
       };
     }
 

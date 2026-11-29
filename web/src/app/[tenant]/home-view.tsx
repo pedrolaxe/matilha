@@ -5,7 +5,7 @@ import { HouseIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AgentAvatar } from "@/components/avatars";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { ROLE_LABEL, type Agent, type MessageWithChannel } from "@/lib/types";
 import { ItemGroup } from "@/components/ui/item";
@@ -20,7 +20,7 @@ export function HomeView() {
   return (
     <>
       <PageHeader title="Início" icon={<HouseIcon className="size-4" />} />
-      <div className="flex flex-col gap-6 overflow-y-auto p-6">
+      <PageBody>
         <div className="flex flex-col gap-1">
           <h2 className="text-2xl font-semibold">Olá, {firstName}</h2>
           <p className="text-muted-foreground">
@@ -70,7 +70,7 @@ export function HomeView() {
             )}
           </CardContent>
         </Card>
-      </div>
+      </PageBody>
     </>
   );
 }

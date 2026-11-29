@@ -33,10 +33,11 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/avatars";
 import { CopyLink } from "@/components/copy-link";
 import { RoleSelect } from "@/components/role-select";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { ROLE_LABEL, type Invite, type MemberRole, type TeamMember } from "@/lib/types";
 
@@ -49,10 +50,10 @@ export function TeamView() {
         icon={<UsersIcon className="size-4" />}
         actions={isAdmin && <InviteDialog />}
       />
-      <div className="flex flex-col gap-8 overflow-y-auto p-6">
+      <PageBody className="gap-8">
         <MembersTable />
         {isAdmin && <PendingInvites />}
-      </div>
+      </PageBody>
     </>
   );
 }
@@ -97,9 +98,11 @@ function MembersTable() {
         <TableHeader>
           <TableRow>
             <TableHead>Pessoa</TableHead>
-            <TableHead>Cargo</TableHead>
+            <TableHead className="max-md:hidden">Cargo</TableHead>
             <TableHead>Papel</TableHead>
-            {isAdmin && <TableHead className="w-12" />}
+            <TableHead className="w-20">
+              <span className="sr-only">Ações</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -117,32 +120,23 @@ function MembersTable() {
             return (
               <TableRow key={member.id}>
                 <TableCell>
-                  <div className="flex items-center gap-3">
-                    <div className="relative">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="relative shrink-0">
                       <UserAvatar name={member.user.name} avatarUrl={member.user.avatarUrl} />
                       <PresenceDot userId={member.user.id} className="absolute -right-0.5 -bottom-0.5 border-background" />
                     </div>
-                    <div className="grid leading-tight">
-                      <span className="font-medium">
+                    <div className="grid min-w-0 leading-tight">
+                      <span className="truncate font-medium">
                         {member.user.name}
                         {isMe && <span className="text-muted-foreground"> (você)</span>}
                       </span>
-                      <span className="text-sm text-muted-foreground">{member.user.email}</span>
+                      <span className="truncate text-sm text-muted-foreground">{member.user.email}</span>
+                      {/* No celular o cargo vem aqui, no lugar da coluna. */}
+                      {member.title && <span className="truncate text-sm text-muted-foreground md:hidden">{member.title}</span>}
                     </div>
-                    {!isMe && (
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="ml-auto"
-                        aria-label={`Mensagem para ${member.user.name}`}
-                        onClick={() => openDm.mutate(member.user.id)}
-                      >
-                        <MessageCircleIcon />
-                      </Button>
-                    )}
                   </div>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{member.title ?? "—"}</TableCell>
+                <TableCell className="text-muted-foreground max-md:hidden">{member.title ?? "—"}</TableCell>
                 <TableCell>
                   {canEditRole ? (
                     <RoleSelect
@@ -155,8 +149,26 @@ function MembersTable() {
                     <Badge variant="secondary">{ROLE_LABEL[member.role]}</Badge>
                   )}
                 </TableCell>
-                {isAdmin && (
-                  <TableCell>
+                <TableCell>
+                  {/* Ações juntas no fim da linha: mensagem direta e remover. */}
+                  <div className="flex items-center justify-end gap-1">
+                    {!isMe && (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Mensagem para ${member.user.name}`}
+                              onClick={() => openDm.mutate(member.user.id)}
+                            />
+                          }
+                        >
+                          <MessageCircleIcon />
+                        </TooltipTrigger>
+                        <TooltipContent>Mensagem direta</TooltipContent>
+                      </Tooltip>
+                    )}
                     {canEditRole && (
                       <AlertDialog>
                         <AlertDialogTrigger
@@ -180,8 +192,8 @@ function MembersTable() {
                         </AlertDialogContent>
                       </AlertDialog>
                     )}
-                  </TableCell>
-                )}
+                  </div>
+                </TableCell>
               </TableRow>
             );
           })}

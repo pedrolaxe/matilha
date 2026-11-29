@@ -7,7 +7,7 @@ import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/comp
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentForm, toSlug } from "@/components/agents/agent-form";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/components/agents/agent-templates";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent, LlmSettings } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -32,7 +32,7 @@ export function NewAgentView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="Novo agente" icon={<BotIcon />} />
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
+      <PageBody>
         {!isAdmin ? (
           <AdminOnly />
         ) : settings.isPending || agents.isPending ? (
@@ -81,7 +81,7 @@ export function NewAgentView() {
             />
           </div>
         )}
-      </div>
+      </PageBody>
     </div>
   );
 }

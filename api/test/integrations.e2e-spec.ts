@@ -43,6 +43,11 @@ function issue(key: string, summary: string, category: 'new' | 'indeterminate' |
       issuetype: { name: 'Task' },
       updated: '2026-11-24T10:00:00.000+0000',
       duedate: null,
+      // Campo Sprint (o id é descoberto pelo tipo em /rest/api/3/field): uma fechada e uma ativa.
+      customfield_10020: [
+        { id: 4, name: 'Sprint 41', state: 'closed', startDate: '2026-11-04T12:00:00.000Z', endDate: '2026-11-17T12:00:00.000Z' },
+        { id: 5, name: 'Sprint 42', state: 'active', startDate: '2026-11-18T12:00:00.000Z', endDate: '2026-12-01T12:00:00.000Z' },
+      ],
       description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Descrição de ${key}` }] }] },
     },
   };
@@ -74,6 +79,9 @@ function fakeJira(calls: JiraCall[]) {
       }
 
       if (url.pathname === '/rest/api/3/myself') return send(200, { displayName: 'Pedro no Jira' });
+      if (url.pathname === '/rest/api/3/field') {
+        return send(200, [{ id: 'summary' }, { id: 'customfield_10020', schema: { custom: 'com.pyxis.greenhopper.jira:gh-sprint' } }]);
+      }
       if (url.pathname === '/rest/api/3/user/search') return send(200, [{ accountId: 'acc-pedro', emailAddress: url.searchParams.get('query') }]);
       if (url.pathname === '/rest/api/3/search/jql') {
         const jql = url.searchParams.get('jql') ?? '';
@@ -267,8 +275,14 @@ describe('Integrações e tarefas (e2e)', () => {
     const mine = await as('pedro').get('/tasks?filter=mine').expect(200);
     expect(mine.body.tasks.map((t: { key: string }) => t.key)).toEqual(['NOW-1']);
 
+    // Fora dos filtros de sprint, o período nem é pedido.
+    expect(all.body.sprints).toBeUndefined();
+
     jiraCalls.length = 0;
     const mineSprint = await as('pedro').get('/tasks?filter=mine-sprint').expect(200);
+    expect(mineSprint.body.sprints).toEqual([
+      { name: 'Sprint 42', startDate: '2026-11-18T12:00:00.000Z', endDate: '2026-12-01T12:00:00.000Z' },
+    ]);
     expect(mineSprint.body.tasks.map((t: { key: string }) => t.key)).toEqual(['NOW-1']);
     const sprintSearch = jiraCalls.find((c) => c.path.startsWith('/rest/api/3/search/jql'))!;
     expect(new URL(sprintSearch.path, 'http://x').searchParams.get('jql')).toBe(

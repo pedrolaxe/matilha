@@ -13,7 +13,12 @@ import { AGENT_QUEUE, AgentTriggersService, type AgentJob } from './agent-trigge
 const DELTA_EVERY_MS = 100;
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
-const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_ROUNDS = 6;
+/** Rodadas extras quando a resposta é cortada pelo max_tokens. */
+const MAX_CONTINUATIONS = 2;
+const CONTINUE_PROMPT = 'Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.';
+const FINAL_NUDGE =
+  'Você já usou todas as consultas que cabem nesta resposta. Responda agora com o que já tem e diga o que ficou faltando, sem chamar mais ferramentas.';
 /** Entre o texto de uma rodada e o da seguinte. */
 const SEPARATOR = '\n\n';
 /** Mensagem em STREAMING mais velha que isso ao subir a API ficou órfã de uma execução que caiu. */
@@ -147,12 +152,28 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     let failure: string | undefined;
     let approvals = 0;
     const conversation: ChatMessage[] = [...prompt];
+    let toolRounds = 0;
+    let continuations = 0;
+    let usedTools = false;
+    let nudged = false;
+    let truncated = false;
+    let lastRoundText = '';
+    let glue = SEPARATOR;
     try {
-      // Rodadas: o modelo pode pedir ferramentas; na última não recebe mais nenhuma e precisa responder.
-      for (let round = 0; round <= MAX_TOOL_ROUNDS && !cancelled; round++) {
-        const offerTools = box.specs.length > 0 && round < MAX_TOOL_ROUNDS;
+      // Rodadas: o modelo pode pedir ferramentas (até MAX_TOOL_ROUNDS); depois disso não recebe mais
+      // nenhuma e precisa responder. Resposta cortada pelo max_tokens ganha até MAX_CONTINUATIONS
+      // rodadas de "continue de onde parou".
+      while (!cancelled) {
+        const offerTools = box.specs.length > 0 && toolRounds < MAX_TOOL_ROUNDS;
+        if (!offerTools && usedTools && !nudged) {
+          // Sem isso, alguns modelos devolvem vazio quando as ferramentas somem no meio da conversa.
+          conversation.push({ role: 'user', content: FINAL_NUDGE });
+          nudged = true;
+        }
+        const first = toolRounds === 0 && continuations === 0;
         let roundText = '';
         let calls: ToolCall[] = [];
+        let finish: string | null = null;
         let stream = this.llm.stream(
           {
             apiKey: llm.apiKey,
@@ -164,7 +185,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
           },
           abort.signal,
         );
-        if (offerTools && round === 0) stream = this.withoutToolsOnRejection(stream, box, conversation, llm.apiKey, model, run.agent, abort.signal);
+        if (offerTools && first) stream = this.withoutToolsOnRejection(stream, box, conversation, llm.apiKey, model, run.agent, abort.signal);
         for await (const chunk of stream) {
           if (chunk.type === 'usage') {
             usage.promptTokens += chunk.usage.promptTokens;
@@ -172,8 +193,10 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
             usage.costUsd += chunk.usage.costUsd;
           } else if (chunk.type === 'tool_calls') {
             calls = chunk.calls;
+          } else if (chunk.type === 'finish') {
+            finish = chunk.reason;
           } else {
-            if (!roundText && text) text += SEPARATOR;
+            if (!roundText && text) text += glue;
             roundText += chunk.text;
             text += chunk.text;
             if (Date.now() - lastEmit >= DELTA_EVERY_MS) {
@@ -182,19 +205,35 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
             }
           }
         }
-        if (calls.length === 0 || !offerTools) break;
+        glue = SEPARATOR;
+        lastRoundText = roundText;
 
-        conversation.push({
-          role: 'assistant',
-          content: roundText,
-          tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })),
-        });
-        for (const call of calls) {
-          const bound = box.tools.get(call.name);
-          this.messages.delta(message, text, activityLabel(call.name, bound?.integrationName ?? 'sistema'));
-          if (bound?.tool.requiresApproval) approvals++;
-          conversation.push({ role: 'tool', tool_call_id: call.id, content: await this.tools.execute(box, call, toolCtx) });
+        if (calls.length > 0 && offerTools) {
+          toolRounds++;
+          usedTools = true;
+          conversation.push({
+            role: 'assistant',
+            content: roundText,
+            tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })),
+          });
+          for (const call of calls) {
+            const bound = box.tools.get(call.name);
+            this.messages.delta(message, text, activityLabel(call.name, bound?.integrationName ?? 'sistema'));
+            if (bound?.tool.requiresApproval) approvals++;
+            conversation.push({ role: 'tool', tool_call_id: call.id, content: await this.tools.execute(box, call, toolCtx) });
+          }
+          continue;
         }
+
+        // Cortada no max_tokens: pede para continuar, emendando o texto sem separador.
+        if (finish === 'length' && continuations < MAX_CONTINUATIONS) {
+          continuations++;
+          conversation.push({ role: 'assistant', content: roundText }, { role: 'user', content: CONTINUE_PROMPT });
+          glue = '';
+          continue;
+        }
+        truncated = finish === 'length';
+        break;
       }
     } catch (e) {
       if (!cancelled) failure = (e as Error).message || 'Erro desconhecido';
@@ -224,7 +263,15 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     }
 
     const fallback = approvals ? 'Preparei a ação abaixo. Ela só acontece depois que alguém aprovar.' : '_(resposta vazia)_';
-    const linked = linkMentions(text.trim() || fallback, directory);
+    // Resposta que não terminou fica marcada, em vez de parecer que o agente sumiu no meio da frase.
+    let ending = '';
+    if (truncated) {
+      ending = `_(a resposta passou do limite de ${run.agent.maxTokens} tokens deste agente e foi cortada: aumente o "Máx. de tokens" na edição do agente ou peça para continuar)_`;
+    } else if (usedTools && text.trim() && !lastRoundText.trim() && !approvals) {
+      ending = '_(não consegui fechar a resposta depois das consultas: peça para continuar)_';
+    }
+    const body = ending && text.trim() ? `${text.trimEnd()}\n\n${ending}` : text.trim() || ending;
+    const linked = linkMentions(body || fallback, directory);
     // Quem não pode chamar outros agentes também não os aciona por acidente.
     const mentions = run.agent.canMentionAgents ? linked.mentions : linked.mentions.filter((m) => m.type === 'user');
     const dto = await this.messages.finish(handle, linked.content, 'DONE', mentions);

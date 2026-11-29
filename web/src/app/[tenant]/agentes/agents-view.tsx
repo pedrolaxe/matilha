@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Stat } from "@/components/agents/agent-form";
 import { ModelPicker } from "@/components/agents/model-picker";
 import { AgentAvatar } from "@/components/avatars";
-import { PageHeader } from "@/components/workspace/page-header";
+import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent, AgentUsage, LlmSettings } from "@/lib/types";
 
@@ -50,8 +50,7 @@ export function AgentsView() {
       />
       {/* A rolagem fica num contêiner e a coluna dentro dele, que não é limitada em altura:
           assim os cards (overflow-hidden) crescem com o conteúdo em vez de encolher e cortar o fim. */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
+      <PageBody>
         <Card>
           <CardHeader>
             <CardTitle>Agentes da equipe</CardTitle>
@@ -117,8 +116,7 @@ export function AgentsView() {
 
         <CompanyContextCard />
         <SettingsCard />
-        </div>
-      </div>
+      </PageBody>
     </div>
   );
 }
