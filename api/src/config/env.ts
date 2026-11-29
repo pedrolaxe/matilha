@@ -22,6 +22,8 @@ export const envSchema = z.object({
   // Gateway da Atlassian para tokens com escopos (o e2e aponta para o Jira falso).
   JIRA_GATEWAY_URL: z.string().url().default('https://api.atlassian.com'),
   // Pasta de planos da Harness Central (ex.: C:/Users/<você>/.claude/harness/plans). Vazio = plugin Harness desligado.
+  // Base da API do Azure DevOps (o e2e aponta para um servidor falso).
+  AZURE_DEVOPS_URL: z.string().url().default('https://dev.azure.com'),
   HARNESS_PLANS_DIR: z.string().optional(),
   // Empresas (slugs, separados por vírgula) que podem usar essa pasta. Vazio = nenhuma: a pasta é de uma pessoa.
   HARNESS_TENANTS: z.string().optional(),

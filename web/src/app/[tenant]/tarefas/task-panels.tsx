@@ -40,7 +40,7 @@ export function StatusBadge({ task }: { task: Pick<Task, "status" | "statusCateg
 
 /** Detalhe da tarefa. Nativa: edita aqui; do Jira: só leitura com link. */
 export function TaskSheet({ task, editable, onClose }: { task: Task; editable: boolean; onClose: () => void }) {
-  const detail = useTenantQuery<Task>(["tasks", "detail", task.key ?? task.id], `/tasks/${task.key ?? task.id}`);
+  const detail = useTenantQuery<Task>(["tasks", "detail", task.key ?? task.id], `/tasks/${encodeURIComponent(task.key ?? task.id)}`); // work item do Azure DevOps tem chave "#123"
   const current = detail.data ?? task;
 
   return (

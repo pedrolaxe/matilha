@@ -52,6 +52,7 @@ export class AgentToolsService {
       for (const { plugin, config } of await this.integrations.active(tenantId)) {
         if (!allowed.has(plugin.key)) continue;
         for (const tool of plugin.tools ?? []) {
+          if (tool.enabled && !tool.enabled(config)) continue;
           tools.set(tool.name, { integration: plugin.key, integrationName: plugin.name, tool, config });
         }
       }

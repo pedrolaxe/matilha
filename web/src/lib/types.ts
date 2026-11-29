@@ -265,7 +265,16 @@ export interface JsonSchemaField {
   placeholder?: string;
   format?: string;
   secret?: boolean;
-  widget?: "textarea";
+  widget?: "textarea" | "switch";
+  default?: unknown;
+}
+
+/** De onde vêm as tarefas quando há mais de uma integração de tarefas ligada. */
+export interface TasksSourceInfo {
+  /** "auto", "native" ou a chave da integração. */
+  source: string;
+  effective: { key: string; name: string };
+  options: { key: string; name: string }[];
 }
 
 export interface Integration {

@@ -51,6 +51,9 @@ export class IntegrationsService {
     return [...this.byKey.values()].filter(({ plugin }) => available(plugin)).map(({ plugin, schema, secrets }) => {
       const install = installs.find((i) => i.key === plugin.key);
       const values = install?.configEnc ? this.open(install.configEnc) : null;
+      // O que a integração oferece pode depender da configuração (ex.: Azure DevOps com "ler PRs" ligado).
+      const parsed = values ? plugin.configSchema.safeParse(values) : null;
+      const config = parsed?.success ? parsed.data : null;
       return {
         key: plugin.key,
         name: plugin.name,
@@ -58,8 +61,10 @@ export class IntegrationsService {
         icon: plugin.icon,
         schema,
         capabilities: {
-          tasks: Boolean(plugin.tasks),
-          tools: (plugin.tools ?? []).map((t) => ({ name: t.name, description: t.description, requiresApproval: t.requiresApproval })),
+          tasks: Boolean(plugin.tasks) && (!config || !plugin.providesTasks || plugin.providesTasks(config)),
+          tools: (plugin.tools ?? [])
+            .filter((t) => !config || !t.enabled || t.enabled(config))
+            .map((t) => ({ name: t.name, description: t.description, requiresApproval: t.requiresApproval })),
         },
         enabled: install?.enabled ?? false,
         configured: values !== null && plugin.configSchema.safeParse(values).success,
@@ -131,8 +136,49 @@ export class IntegrationsService {
     return out;
   }
 
+  /**
+   * A integração que fornece as tarefas da empresa, ou nenhuma (tarefas nativas).
+   * Com mais de uma ligada (ex.: Jira e Azure DevOps), vale a escolhida em
+   * "Tarefas vêm de"; sem escolha ou com a escolhida desligada, a primeira.
+   */
   async activeWithTasks(tenantId: string) {
-    return (await this.active(tenantId)).find((a) => a.plugin.tasks);
+    const [candidates, source] = await Promise.all([this.taskProviders(tenantId), this.tasksSource(tenantId)]);
+    if (source === 'native') return undefined;
+    return candidates.find((a) => a.plugin.key === source) ?? candidates[0];
+  }
+
+  /** Integrações ligadas que podem fornecer tarefas com a configuração atual. */
+  private async taskProviders(tenantId: string) {
+    return (await this.active(tenantId)).filter((a) => a.plugin.tasks && (!a.plugin.providesTasks || a.plugin.providesTasks(a.config)));
+  }
+
+  private async tasksSource(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { tasksSource: true } });
+    return tenant?.tasksSource ?? null;
+  }
+
+  /** Para a página Integrações: a escolha salva, as opções e de onde as tarefas vêm agora. */
+  async tasksSourceInfo(tenantId: string) {
+    const [candidates, source, effective] = await Promise.all([
+      this.taskProviders(tenantId),
+      this.tasksSource(tenantId),
+      this.activeWithTasks(tenantId),
+    ]);
+    return {
+      source: source ?? 'auto',
+      effective: effective ? { key: effective.plugin.key, name: effective.plugin.name } : { key: 'native', name: 'Tarefas nativas' },
+      options: candidates.map((a) => ({ key: a.plugin.key, name: a.plugin.name })),
+    };
+  }
+
+  /** 'auto' (a primeira ligada), 'native' ou a chave de uma integração de tarefas. */
+  async setTasksSource(tenantId: string, source: string) {
+    const known = source === 'auto' || source === 'native' || this.byKey.get(source)?.plugin.tasks;
+    if (!known) throw new BadRequestException('Fonte de tarefas desconhecida');
+    if (source !== 'auto' && source !== 'native') await this.pluginFor(tenantId, source);
+    await this.prisma.tenant.update({ where: { id: tenantId }, data: { tasksSource: source === 'auto' ? null : source } });
+    this.realtime.emitToTenant(tenantId, 'tasks.changed', {});
+    return this.tasksSourceInfo(tenantId);
   }
 
   /** Quais plugins esta empresa pode usar (plugins com `availableFor` restringem pelo slug). */

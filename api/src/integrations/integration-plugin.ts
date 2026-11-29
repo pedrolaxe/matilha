@@ -42,6 +42,8 @@ export interface AgentTool<C> {
   parameters: Record<string, unknown>;
   /** true: muda algo fora do chat e precisa de aprovação de uma pessoa. */
   requiresApproval: boolean;
+  /** Ferramenta que só existe com certa configuração (ex.: "ler PRs" ligado). Sem o método, sempre. */
+  enabled?(config: C): boolean;
   /** Frase do que vai acontecer, mostrada no cartão de aprovação. */
   describe?(args: Record<string, unknown>): string;
   /**
@@ -72,6 +74,8 @@ export interface IntegrationPlugin<C = Record<string, unknown>> {
   configSchema: z.ZodType<C>;
   testConnection(config: C): Promise<ConnectionResult>;
   tasks?: TasksProvider<C>;
+  /** Com `tasks`: se esta configuração fornece tarefas (ex.: "ler tarefas" ligado). Sem o método, sim. */
+  providesTasks?(config: C): boolean;
   tools?: AgentTool<C>[];
   /**
    * Empresas que podem usar o plugin (pelo slug). Sem o método, todas. Plugins

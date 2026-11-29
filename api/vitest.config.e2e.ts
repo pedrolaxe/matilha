@@ -12,6 +12,7 @@ export default defineConfig({
     env: {
       REDIS_PREFIX: 'ac-e2e', RATE_LIMIT_PER_MINUTE: '100000', AUTH_RATE_LIMIT_PER_MINUTE: '100000',
       JIRA_GATEWAY_URL: 'http://127.0.0.1:4198',
+      AZURE_DEVOPS_URL: 'http://127.0.0.1:4197',
       // Nunca a pasta de planos de verdade (o .env de dev aponta para ~/.claude/harness/plans).
       HARNESS_PLANS_DIR: join(tmpdir(), 'ac-e2e-harness-plans'),
       HARNESS_TENANTS: 'studio-1001',

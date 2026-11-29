@@ -7,6 +7,7 @@ import { IntegrationsService } from './integrations.service.js';
 // O formato de cada configuração é validado pelo schema do próprio plugin.
 const valuesSchema = z.record(z.string(), z.unknown());
 const toggleSchema = z.object({ enabled: z.boolean() });
+const tasksSourceSchema = z.object({ source: z.string().trim().min(1).max(40) });
 
 @TenantScoped()
 @Controller('integrations')
@@ -19,6 +20,18 @@ export class IntegrationsController {
   @Get()
   catalog() {
     return this.integrations.catalog(this.tenant.require().tenantId);
+  }
+
+  /** De onde vêm as tarefas quando há mais de uma integração de tarefas ligada. */
+  @Get('tasks-source')
+  tasksSource() {
+    return this.integrations.tasksSourceInfo(this.tenant.require().tenantId);
+  }
+
+  @Put('tasks-source')
+  @TenantRoles(...ADMIN_ROLES)
+  setTasksSource(@Body({ schema: tasksSourceSchema }) body: z.infer<typeof tasksSourceSchema>) {
+    return this.integrations.setTasksSource(this.tenant.require().tenantId, body.source);
   }
 
   @Put(':key/config')
