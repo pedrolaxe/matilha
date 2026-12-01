@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveIcon, BotIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon, UsersIcon } from "lucide-react";
+import { ArchiveIcon, BotIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
 import type { BrowseChannel, ChannelDetail, Sidebar } from "@/lib/types";
+import { ChannelMembersPopover } from "@/components/chat/channel-members-popover";
 
 /** Resolve o canal pelo nome da URL: primeiro nos meus canais, depois nos públicos. */
 function useChannelId(name: string) {
@@ -128,10 +129,7 @@ function ChannelConversation({ channelId }: { channelId: string }) {
       icon={<Icon className="size-4" />}
       actions={
         <>
-          <Button variant="ghost" size="sm" aria-label="Membros" title={channel.members.map((m) => m.name).join(", ")}>
-            <UsersIcon data-icon="inline-start" />
-            {channel.members.length}
-          </Button>
+          <ChannelMembersPopover members={channel.members} channelName={channel.name} />
           {channel.isMember && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Opções do canal" />}>
