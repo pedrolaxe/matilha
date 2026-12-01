@@ -15,7 +15,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { api } from "@/lib/api";
-import { PALETTES, usePalette, type Palette } from "@/lib/palette";
+import { useTheme } from "next-themes";
+import { THEMES, type ThemeName } from "@/lib/themes";
 import { useSession } from "@/lib/session";
 import { ROLE_LABEL } from "@/lib/types";
 import { PasswordInput } from "@/components/password-input";
@@ -105,23 +106,23 @@ function IdentityCard() {
 }
 
 function ThemeCard() {
-  const { palette, setPalette } = usePalette();
+  const { theme = "dark", setTheme } = useTheme();
   return (
     <Card>
       <CardHeader>
         <CardTitle>Tema</CardTitle>
-        <CardDescription>Vale só neste navegador.</CardDescription>
+        <CardDescription>Escuro é o padrão. Vale só neste navegador.</CardDescription>
       </CardHeader>
       <CardContent>
         <ToggleGroup
-          value={[palette]}
-          onValueChange={(v) => v[0] && setPalette(v[0] as Palette)}
+          value={[theme]}
+          onValueChange={(v) => v[0] && setTheme(v[0] as ThemeName)}
           variant="outline"
           spacing={3}
           className="grid w-full grid-cols-1 sm:grid-cols-2"
           aria-label="Tema"
         >
-          {PALETTES.map((p) => (
+          {THEMES.map((p) => (
             <ToggleGroupItem
               key={p.value}
               value={p.value}
@@ -134,7 +135,7 @@ function ThemeCard() {
                   <span className="font-medium">{p.label}</span>
                   <span className="text-xs font-normal text-muted-foreground">{p.description}</span>
                 </span>
-                {palette === p.value && <CheckIcon className="text-primary" />}
+                {theme === p.value && <CheckIcon className="text-primary" />}
               </span>
             </ToggleGroupItem>
           ))}
@@ -145,22 +146,28 @@ function ThemeCard() {
 }
 
 /** Miniatura do app na paleta: barra lateral, linhas de texto e um botão na cor de destaque. */
-function ThemePreview({ palette }: { palette: (typeof PALETTES)[number] }) {
+function ThemePreview({ palette }: { palette: (typeof THEMES)[number] }) {
   return (
     <span
       aria-hidden
       className="flex h-20 overflow-hidden rounded-md border"
-      style={{ backgroundColor: palette.preview.background }}
+      style={
+        {
+          backgroundColor: palette.preview.background,
+          "--line": palette.preview.text,
+          "--line-strong": palette.preview.text,
+        } as React.CSSProperties
+      }
     >
       <span className="flex w-1/4 flex-col gap-1.5 p-2" style={{ backgroundColor: palette.preview.sidebar }}>
         <span className="h-1.5 w-3/4 rounded-full" style={{ backgroundColor: palette.swatch }} />
-        <span className="h-1.5 w-full rounded-full bg-white/15" />
-        <span className="h-1.5 w-2/3 rounded-full bg-white/15" />
+        <span className="h-1.5 w-full rounded-full bg-(--line)" />
+        <span className="h-1.5 w-2/3 rounded-full bg-(--line)" />
       </span>
       <span className="flex flex-1 flex-col gap-1.5 p-2">
-        <span className="h-1.5 w-1/2 rounded-full bg-white/30" />
-        <span className="h-1.5 w-5/6 rounded-full bg-white/15" />
-        <span className="h-1.5 w-2/3 rounded-full bg-white/15" />
+        <span className="h-1.5 w-1/2 rounded-full bg-(--line-strong)" />
+        <span className="h-1.5 w-5/6 rounded-full bg-(--line)" />
+        <span className="h-1.5 w-2/3 rounded-full bg-(--line)" />
         <span className="mt-auto h-3 w-12 self-end rounded-sm" style={{ backgroundColor: palette.swatch }} />
       </span>
     </span>

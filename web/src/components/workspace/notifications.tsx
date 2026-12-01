@@ -8,6 +8,7 @@ import {
   BellIcon,
   BellOffIcon,
   BellRingIcon,
+  BrushCleaningIcon,
   CheckCheckIcon,
   HashIcon,
   type LucideIcon,
@@ -112,6 +113,14 @@ export function NotificationsBell() {
     onError: (e) => toast.error(e.message),
   });
 
+  // Limpar: some da lista na hora; o servidor apaga e avisa as outras abas.
+  const clear = useMutation({
+    mutationFn: () => call("/notifications", { method: "DELETE" }),
+    onMutate: () => queryClient.setQueryData<NotificationList>(notificationsKey(slug), { unread: 0, items: [] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: notificationsKey(slug) }),
+    onError: (e) => toast.error(e.message),
+  });
+
   function openItem(n: AppNotification) {
     if (!n.readAt) markRead.mutate([n.id]);
     const href = text.links.href(text.ref(n));
@@ -155,6 +164,22 @@ export function NotificationsBell() {
               <span className="sr-only">Marcar todas como lidas</span>
             </TooltipTrigger>
             <TooltipContent>Marcar todas como lidas</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={all.length === 0 || clear.isPending}
+                  onClick={() => clear.mutate()}
+                />
+              }
+            >
+              <BrushCleaningIcon />
+              <span className="sr-only">Limpar notificações</span>
+            </TooltipTrigger>
+            <TooltipContent>Limpar notificações</TooltipContent>
           </Tooltip>
         </div>
         <div className="px-4 pb-2">

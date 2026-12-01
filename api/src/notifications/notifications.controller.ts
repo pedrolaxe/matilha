@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantScoped } from '../tenancy/tenant.guard.js';
@@ -27,5 +27,13 @@ export class NotificationsController {
   async read(@Body({ schema: readSchema }) body: z.infer<typeof readSchema>) {
     const { tenantId, userId } = this.tenant.require();
     await this.notifications.markRead(tenantId, userId, body.ids);
+  }
+
+  /** Limpa a lista: apaga todas as minhas notificações nesta empresa. */
+  @Delete()
+  @HttpCode(204)
+  async clear() {
+    const { tenantId, userId } = this.tenant.require();
+    await this.notifications.clear(tenantId, userId);
   }
 }

@@ -193,6 +193,12 @@ export class NotificationsService implements OnModuleInit {
     this.realtime.emitToUsers(tenantId, [userId], 'notifications.changed', {});
   }
 
+  /** "Limpar": apaga todas as notificações da pessoa nesta empresa. */
+  async clear(tenantId: string, userId: string) {
+    await this.prisma.notification.deleteMany({ where: { tenantId, userId } });
+    this.realtime.emitToUsers(tenantId, [userId], 'notifications.changed', {});
+  }
+
   /** Saiu do canal: as notificações dele não fazem mais sentido. */
   async forgetChannel(tenantId: string, userId: string, channelId: string) {
     const { count } = await this.prisma.notification.deleteMany({ where: { tenantId, userId, channelId } });

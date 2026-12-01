@@ -30,6 +30,7 @@ describe('Fase 5 (e2e)', () => {
       http.post(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
     patch: (path: string, body?: object) =>
       http.patch(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
+    del: (path: string) => http.delete(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT),
   });
 
   async function send(who: string, channelId: string, content: string, parentId?: string) {
@@ -131,6 +132,13 @@ describe('Fase 5 (e2e)', () => {
       await as('bruno').post(`/channels/${ids.general}/read`).expect(204);
       const after = await notificationsOf('bruno', msg.id);
       expect(after[0].readAt).not.toBeNull();
+
+      // "Limpar" apaga só as da pessoa.
+      const forAna = await send('pedro', ids.general, `<@user:${ids.ana}> e <@user:${ids.bruno}> ${MARK}`);
+      await notificationsOf('ana', forAna.id);
+      await as('bruno').del('/notifications').expect(204);
+      expect((await as('bruno').get('/notifications').expect(200)).body).toEqual({ unread: 0, items: [] });
+      expect(await notificationsOf('ana', forAna.id)).toHaveLength(1);
     });
 
     it('menção em canal privado não notifica quem não é membro', async () => {
