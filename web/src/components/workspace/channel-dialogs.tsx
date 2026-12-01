@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, HashIcon, LockIcon } from "lucide-react";
+import { CheckIcon, HashIcon, LockIcon, UsersIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -121,40 +121,61 @@ export function BrowseChannelsDialog({ open, onOpenChange }: DialogProps) {
   const { slug } = useWorkspace();
   const router = useRouter();
   const browse = useTenantQuery<BrowseChannel[]>(["browse"], "/channels/browse");
+  const channels = browse.data ?? [];
+  const groups = [
+    { heading: "Seus canais", items: channels.filter((c) => c.joined) },
+    { heading: "Outros canais", items: channels.filter((c) => !c.joined) },
+  ].filter((g) => g.items.length > 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="p-0">
-        <DialogHeader className="sr-only">
+      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="p-4 pb-3">
           <DialogTitle>Procurar canais</DialogTitle>
-          <DialogDescription>Canais públicos da empresa</DialogDescription>
+          <DialogDescription>Canais públicos da empresa. Abra um para ler e entrar.</DialogDescription>
         </DialogHeader>
-        <Command>
-          <CommandInput placeholder="Procurar canais…" />
-          <CommandList>
+        <Command className="border-t">
+          <CommandInput placeholder="Nome ou assunto do canal" />
+          <CommandList className="max-h-[min(60vh,420px)]">
             <CommandEmpty>Nenhum canal encontrado.</CommandEmpty>
-            <CommandGroup heading="Canais públicos">
-              {browse.data?.map((channel) => (
-                <CommandItem
-                  key={channel.id}
-                  value={`${channel.name} ${channel.topic ?? ""}`}
-                  onSelect={() => {
-                    onOpenChange(false);
-                    router.push(`/${slug}/c/${channel.name}`);
-                  }}
-                >
-                  <HashIcon />
-                  <div className="grid min-w-0">
-                    <span className="truncate">{channel.name}</span>
-                    {channel.topic && <span className="truncate text-xs text-muted-foreground">{channel.topic}</span>}
-                  </div>
-                  <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-                    {channel.joined && <Badge variant="secondary">Participando</Badge>}
-                    {channel.memberCount} {channel.memberCount === 1 ? "membro" : "membros"}
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
+            {groups.map((group) => (
+              <CommandGroup key={group.heading} heading={group.heading}>
+                {group.items.map((channel) => (
+                  <CommandItem
+                    key={channel.id}
+                    value={`${channel.name} ${channel.topic ?? ""}`}
+                    className="gap-3 py-2"
+                    onSelect={() => {
+                      onOpenChange(false);
+                      router.push(`/${slug}/c/${channel.name}`);
+                    }}
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      <HashIcon />
+                    </span>
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium">{channel.name}</span>
+                        {channel.joined && (
+                          <Badge variant="secondary" className="shrink-0">
+                            <CheckIcon data-icon="inline-start" />
+                            Participando
+                          </Badge>
+                        )}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">{channel.topic || "Sem assunto"}</span>
+                    </span>
+                    <span
+                      className="flex shrink-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                      title={`${channel.memberCount} ${channel.memberCount === 1 ? "membro" : "membros"}`}
+                    >
+                      <UsersIcon className="size-3.5" />
+                      {channel.memberCount}
+                    </span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
           </CommandList>
         </Command>
       </DialogContent>
