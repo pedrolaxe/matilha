@@ -14,6 +14,8 @@ const DELTA_EVERY_MS = 100;
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
 const MAX_TOOL_ROUNDS = 6;
+/** Fatos da memória do agente que entram no prompt (os mais novos). */
+const MEMORIES_IN_PROMPT = 40;
 /** Rodadas extras quando a resposta é cortada pelo max_tokens. */
 const MAX_CONTINUATIONS = 2;
 const CONTINUE_PROMPT = 'Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.';
@@ -113,10 +115,22 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     }
 
     const directory = await this.directory(run.tenantId);
+    // Só o que pode ser dito aqui: memórias deste canal, de canais públicos e as adicionadas na tela.
+    const memories = await this.prisma.agentMemory.findMany({
+      where: {
+        tenantId: run.tenantId,
+        agentId: run.agentId,
+        OR: [{ channelId: null }, { channelId: channel.id }, { channel: { kind: 'PUBLIC' } }],
+      },
+      select: { id: true, content: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: MEMORIES_IN_PROMPT,
+    });
     const prompt = buildPrompt({
       agent: run.agent,
       tenantName: run.tenant.name,
       companyContext: llm.agentContext,
+      memories,
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
       directory,
       history: await this.history(channel.id, trigger),
@@ -126,7 +140,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const message = await this.messages.start({ ...place, parentId });
     await this.prisma.agentRun.update({ where: { id: run.id }, data: { status: 'RUNNING', messageId: message.id, model } });
 
-    const box = await this.tools.toolbox(run.tenantId, run.agent.tools);
+    const box = await this.tools.toolbox(run.tenantId, run.agent.tools, { agentId: run.agentId, messageId: message.id, channelId: channel.id });
     const toolCtx = {
       tenantId: run.tenantId,
       runId: run.id,

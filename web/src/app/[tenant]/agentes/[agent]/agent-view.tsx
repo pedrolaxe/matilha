@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { PencilIcon } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PencilIcon, WorkflowIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AgentAutomationSheet } from "@/components/agents/agent-automation-sheet";
 import { AgentAvatar } from "@/components/avatars";
 import { Conversation } from "@/components/chat/conversation";
 import { PageHeader } from "@/components/workspace/page-header";
@@ -21,6 +23,20 @@ export function AgentView() {
   const call = useTenantApi();
   const agents = useTenantQuery<Agent[]>(["agents"], "/agents");
   const agent = agents.data?.find((a) => a.slug === agentSlug);
+
+  const queryClient = useQueryClient();
+  const [automationOpen, setAutomationOpen] = useState(false);
+  const suggestionsKey = ["tenant", slug, "agent-suggestions", agent?.id];
+  const suggestions = useQuery({
+    queryKey: suggestionsKey,
+    queryFn: () => call<{ suggestions: string[] }>(`/agents/${agent!.id}/suggestions`),
+    enabled: Boolean(agent),
+    staleTime: 10 * 60_000,
+  });
+  const refreshSuggestions = useMutation({
+    mutationFn: () => call<{ suggestions: string[] }>(`/agents/${agent!.id}/suggestions?refresh=1`),
+    onSuccess: (data) => queryClient.setQueryData(suggestionsKey, data),
+  });
 
   // Abre (ou reaproveita) o canal da pessoa com o agente.
   const dm = useQuery({
@@ -57,6 +73,12 @@ export function AgentView() {
       label={agent.name}
       canPost
       placeholder={`Mensagem para ${agent.name}`}
+      suggestions={{
+        items: suggestions.data?.suggestions ?? [],
+        loading: suggestions.isPending,
+        refreshing: refreshSuggestions.isPending,
+        onRefresh: () => refreshSuggestions.mutate(),
+      }}
       header={
         <PageHeader
           title={<span style={{ color: agent.color }}>{agent.name}</span>}
@@ -64,9 +86,14 @@ export function AgentView() {
           icon={<AgentAvatar name={agent.name} color={agent.color} size="sm" />}
           actions={
             <>
-              <Badge variant="outline" className="max-md:hidden">
+              <Badge variant="outline" className="max-lg:hidden">
                 {agent.model}
               </Badge>
+              <Button variant="ghost" size="sm" onClick={() => setAutomationOpen(true)}>
+                <WorkflowIcon data-icon="inline-start" />
+                <span className="max-md:sr-only">Automação</span>
+              </Button>
+              <AgentAutomationSheet agent={agent} open={automationOpen} onOpenChange={setAutomationOpen} />
               {isAdmin && (
                 <Button
                   variant="ghost"
@@ -89,7 +116,9 @@ export function AgentView() {
               <AgentAvatar name={agent.name} color={agent.color} size="lg" />
             </EmptyMedia>
             <EmptyTitle>Converse com {agent.name}</EmptyTitle>
-            <EmptyDescription>Aqui o agente responde a toda mensagem, sem precisar de @.</EmptyDescription>
+            <EmptyDescription>
+              Aqui o agente responde a toda mensagem, sem precisar de @. Comece por uma das sugestões abaixo ou escreva o seu pedido.
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       }

@@ -37,14 +37,14 @@ enum MembershipStatus {
 }
 
 model Tenant {
-  id        String       @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String       @unique
-  status    TenantStatus @default(ACTIVE)
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String       @unique
+  status      TenantStatus @default(ACTIVE)
   /// De onde vêm as tarefas: null = automático (a primeira integração de tarefas ligada), 'native' ou a chave do plugin.
   tasksSource String?
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
   memberships   Membership[]
   invites       Invite[]
@@ -55,6 +55,9 @@ model Tenant {
   agentRuns     AgentRun[]
   llmConfig     LlmConfig?
   integrations  IntegrationInstall[]
+  agentRoutines AgentRoutine[]
+  agentTriggers AgentTrigger[]
+  agentMemories AgentMemory[]
   tasks         Task[]
   approvals     ToolApproval[]
   notifications Notification[]
@@ -157,6 +160,9 @@ model Agent {
   channelMembers ChannelMember[]
   messages       Message[]
   runs           AgentRun[]
+  routines       AgentRoutine[]
+  triggers       AgentTrigger[]
+  memories       AgentMemory[]
 
   @@unique([tenantId, slug])
 }
@@ -250,11 +256,14 @@ model Channel {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  section   ChannelSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
-  createdBy User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  members   ChannelMember[]
-  messages  Message[]
+  tenant        Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  section       ChannelSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  createdBy     User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  members       ChannelMember[]
+  messages      Message[]
+  agentRoutines AgentRoutine[]
+  agentTriggers AgentTrigger[]
+  agentMemories AgentMemory[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, dmKey])
@@ -454,4 +463,78 @@ model Notification {
 
   @@unique([userId, messageId, type])
   @@index([tenantId, userId, createdAt])
+}
+
+/// Rotina agendada: em dias e horário definidos, o pedido aparece no canal e o agente responde.
+model AgentRoutine {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  agentId     String    @db.Uuid
+  channelId   String    @db.Uuid
+  name        String
+  prompt      String
+  /// Dias da semana (0 = domingo … 6 = sábado).
+  days        Int[]
+  /// "09:00", no fuso `timezone`.
+  time        String
+  timezone    String    @default("America/Sao_Paulo")
+  enabled     Boolean   @default(true)
+  lastRunAt   DateTime?
+  lastError   String?
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+/// Gatilho por evento: um webhook (Sentry, Azure DevOps ou JSON genérico) aciona o agente num canal.
+model AgentTrigger {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  agentId     String    @db.Uuid
+  channelId   String    @db.Uuid
+  name        String
+  source      String // 'sentry' | 'azure-devops' | 'generic'
+  /// Segredo que vai na URL do webhook (/api/hooks/<token>).
+  token       String    @unique
+  prompt      String
+  /// Filtro opcional: só aciona se o evento contiver este texto (ex.: "production").
+  filter      String?
+  enabled     Boolean   @default(true)
+  lastFiredAt DateTime?
+  fireCount   Int       @default(0)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+/// Fato que o agente guardou para lembrar em outras conversas.
+model AgentMemory {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  agentId   String   @db.Uuid
+  content   String
+  /// Mensagem em que o agente guardou (para saber de onde veio).
+  messageId String?  @db.Uuid
+  /// Canal em que foi guardada: memória de canal privado ou DM só aparece (e só vai ao prompt) para quem está nele.
+  /// Vazio = adicionada na tela por um admin (vale para todos).
+  channelId String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  channel Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, agentId])
 }

@@ -1,0 +1,306 @@
+import { randomBytes } from 'node:crypto';
+import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
+import type { Queue } from 'bullmq';
+import type { Env } from '../../config/env.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { RedisService } from '../../realtime/redis.service.js';
+import { TenantContext } from '../../tenancy/tenant-context.js';
+import { TenantPrisma } from '../../tenancy/tenant-prisma.service.js';
+import { AgentAutomationService } from './agent-automation.service.js';
+import { parseHook, passesFilter, SOURCE_LABEL, type HookSource } from './hooks.js';
+import { DEFAULT_TIMEZONE, ROUTINE_QUEUE, routineCron, routineLabel, type RoutineJob } from './routines.js';
+
+const MAX_MEMORIES = 200;
+const DEDUPE_S = 30 * 60;
+
+export interface RoutineInput {
+  name: string;
+  prompt: string;
+  channelId: string;
+  days: number[];
+  time: string;
+  enabled?: boolean;
+}
+
+export interface TriggerInput {
+  name: string;
+  prompt: string;
+  channelId: string;
+  source: HookSource;
+  filter?: string | null;
+  enabled?: boolean;
+}
+
+const routineSelect = {
+  id: true,
+  agentId: true,
+  channelId: true,
+  name: true,
+  prompt: true,
+  days: true,
+  time: true,
+  timezone: true,
+  enabled: true,
+  lastRunAt: true,
+  lastError: true,
+  channel: { select: { name: true, kind: true } },
+} as const;
+
+const triggerSelect = {
+  id: true,
+  agentId: true,
+  channelId: true,
+  name: true,
+  source: true,
+  token: true,
+  prompt: true,
+  filter: true,
+  enabled: true,
+  lastFiredAt: true,
+  fireCount: true,
+  channel: { select: { name: true, kind: true } },
+} as const;
+
+/**
+ * Agentes proativos: rotinas agendadas, gatilhos por webhook e memória.
+ * Rotas de empresa usam o TenantPrisma; o agendador, o webhook e o worker usam
+ * o Prisma puro com tenantId explícito (não há request de empresa).
+ */
+@Injectable()
+export class AutomationService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AutomationService.name);
+
+  constructor(
+    private readonly db: TenantPrisma,
+    private readonly prisma: PrismaService,
+    private readonly tenant: TenantContext,
+    private readonly redis: RedisService,
+    private readonly automation: AgentAutomationService,
+    @InjectQueue(ROUTINE_QUEUE) private readonly queue: Queue<RoutineJob>,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** O agendador vive no Redis: ao subir, alinha com o banco (rotinas novas, apagadas ou mudadas). */
+  async onApplicationBootstrap() {
+    if (this.config.get('ROUTINES_SYNC_ON_BOOT', { infer: true }) === 'false') return;
+    try {
+      const routines = await this.prisma.agentRoutine.findMany({ where: { enabled: true, agent: { isActive: true } } });
+      const keep = new Set(routines.map((r) => r.id));
+      for (const r of routines) await this.schedule(r);
+      for (const s of await this.queue.getJobSchedulers()) {
+        if (s.key && !keep.has(s.key)) await this.queue.removeJobScheduler(s.key);
+      }
+    } catch (e) {
+      this.logger.warn(`não consegui alinhar as rotinas: ${(e as Error).message}`);
+    }
+  }
+
+  // ---------- Rotinas ----------
+
+  async listRoutines(agentId: string) {
+    await this.agent(agentId);
+    const rows = await this.db.client.agentRoutine.findMany({ where: { agentId }, select: routineSelect, orderBy: { createdAt: 'asc' } });
+    return rows.map((r) => ({ ...r, schedule: routineLabel(r.days, r.time) }));
+  }
+
+  async createRoutine(agentId: string, input: RoutineInput) {
+    await this.agent(agentId);
+    await this.channel(input.channelId);
+    const { tenantId, userId } = this.tenant.require();
+    const routine = await this.db.client.agentRoutine.create({
+      data: { ...input, tenantId, agentId, timezone: DEFAULT_TIMEZONE, createdById: userId },
+    });
+    await this.sync(routine);
+    return this.routine(routine.id);
+  }
+
+  async updateRoutine(id: string, input: Partial<RoutineInput>) {
+    await this.routine(id);
+    if (input.channelId) await this.channel(input.channelId);
+    const routine = await this.db.client.agentRoutine.update({ where: { id }, data: input });
+    await this.sync(routine);
+    return this.routine(id);
+  }
+
+  async deleteRoutine(id: string) {
+    await this.routine(id);
+    await this.db.client.agentRoutine.delete({ where: { id } });
+    await this.queue.removeJobScheduler(id);
+  }
+
+  /** "Rodar agora": mesmo caminho do agendador. */
+  async runRoutineNow(id: string) {
+    await this.routine(id);
+    await this.runRoutine(id);
+    return this.routine(id);
+  }
+
+  /** Chamado pelo worker no horário (e pelo "rodar agora"). */
+  async runRoutine(routineId: string) {
+    const r = await this.prisma.agentRoutine.findUnique({ where: { id: routineId } });
+    if (!r) {
+      await this.queue.removeJobScheduler(routineId);
+      return;
+    }
+    try {
+      await this.automation.postAndRun({
+        tenantId: r.tenantId,
+        agentId: r.agentId,
+        channelId: r.channelId,
+        content: `⏰ Rotina **${r.name}** (${routineLabel(r.days, r.time)})\n\n${r.prompt}`,
+      });
+      await this.prisma.agentRoutine.update({ where: { id: r.id }, data: { lastRunAt: new Date(), lastError: null } });
+    } catch (e) {
+      const error = (e as Error).message.slice(0, 300);
+      this.logger.warn(`rotina ${r.name} falhou: ${error}`);
+      await this.prisma.agentRoutine.update({ where: { id: r.id }, data: { lastRunAt: new Date(), lastError: error } });
+    }
+  }
+
+  private async sync(r: { id: string; enabled: boolean; days: number[]; time: string; timezone: string }) {
+    if (r.enabled) await this.schedule(r);
+    else await this.queue.removeJobScheduler(r.id);
+  }
+
+  private async schedule(r: { id: string; days: number[]; time: string; timezone: string }) {
+    await this.queue.upsertJobScheduler(
+      r.id,
+      { pattern: routineCron(r.days, r.time), tz: r.timezone },
+      { name: 'routine', data: { routineId: r.id }, opts: { removeOnComplete: true, removeOnFail: 50 } },
+    );
+  }
+
+  private async routine(id: string) {
+    const r = await this.db.client.agentRoutine.findFirst({ where: { id }, select: routineSelect });
+    if (!r) throw new NotFoundException('Rotina não encontrada');
+    return { ...r, schedule: routineLabel(r.days, r.time) };
+  }
+
+  // ---------- Gatilhos (webhooks) ----------
+
+  async listTriggers(agentId: string) {
+    await this.agent(agentId);
+    return this.db.client.agentTrigger.findMany({ where: { agentId }, select: triggerSelect, orderBy: { createdAt: 'asc' } });
+  }
+
+  async createTrigger(agentId: string, input: TriggerInput) {
+    await this.agent(agentId);
+    await this.channel(input.channelId);
+    const { tenantId, userId } = this.tenant.require();
+    const t = await this.db.client.agentTrigger.create({
+      data: { ...input, tenantId, filter: input.filter?.trim() || null, agentId, token: randomBytes(24).toString('base64url'), createdById: userId },
+      select: { id: true },
+    });
+    return this.trigger(t.id);
+  }
+
+  async updateTrigger(id: string, input: Partial<TriggerInput>) {
+    await this.trigger(id);
+    if (input.channelId) await this.channel(input.channelId);
+    await this.db.client.agentTrigger.update({
+      where: { id },
+      data: { ...input, ...(input.filter !== undefined && { filter: input.filter?.trim() || null }) },
+    });
+    return this.trigger(id);
+  }
+
+  /** Troca o segredo da URL (vazou ou foi para o lugar errado). */
+  async rotateTriggerToken(id: string) {
+    await this.trigger(id);
+    await this.db.client.agentTrigger.update({ where: { id }, data: { token: randomBytes(24).toString('base64url') } });
+    return this.trigger(id);
+  }
+
+  async deleteTrigger(id: string) {
+    await this.trigger(id);
+    await this.db.client.agentTrigger.delete({ where: { id } });
+  }
+
+  /** Webhook público: o token identifica o gatilho (e a empresa). */
+  async fire(token: string, body: unknown) {
+    const t = await this.prisma.agentTrigger.findUnique({ where: { token } });
+    if (!t) throw new NotFoundException('Gatilho não encontrado');
+    if (!t.enabled) return { fired: false, reason: 'Gatilho desligado' };
+    const source = t.source as HookSource;
+    const event = parseHook(source, body);
+    if (!passesFilter(t.filter, event, body)) return { fired: false, reason: `Não contém "${t.filter}"` };
+    if (event.dedupeKey) {
+      const first = await this.redis.client.set(`${this.redisPrefix()}:hook:${t.id}:${event.dedupeKey}`, '1', 'EX', DEDUPE_S, 'NX');
+      if (!first) return { fired: false, reason: 'Evento repetido' };
+    }
+    await this.automation.postAndRun({
+      tenantId: t.tenantId,
+      agentId: t.agentId,
+      channelId: t.channelId,
+      content: `⚡ ${SOURCE_LABEL[source]}: **${t.name}**\n\n${event.summary}\n\n${t.prompt}`,
+    });
+    await this.prisma.agentTrigger.update({ where: { id: t.id }, data: { lastFiredAt: new Date(), fireCount: { increment: 1 } } });
+    return { fired: true };
+  }
+
+  private redisPrefix() {
+    return this.queue.opts.prefix ?? 'ac';
+  }
+
+  private async trigger(id: string) {
+    const t = await this.db.client.agentTrigger.findFirst({ where: { id }, select: triggerSelect });
+    if (!t) throw new NotFoundException('Gatilho não encontrado');
+    return t;
+  }
+
+  // ---------- Memória ----------
+
+  /** Só memórias de canais que a pessoa pode ler (uma guardada num DM ou canal privado não aparece para os outros). */
+  async listMemories(agentId: string) {
+    await this.agent(agentId);
+    const { userId } = this.tenant.require();
+    return this.db.client.agentMemory.findMany({
+      where: { agentId, ...this.readableMemory(userId) },
+      select: { id: true, content: true, messageId: true, createdAt: true, channel: { select: { name: true, kind: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async addMemory(agentId: string, content: string) {
+    await this.agent(agentId);
+    const count = await this.db.client.agentMemory.count({ where: { agentId } });
+    if (count >= MAX_MEMORIES) throw new BadRequestException(`A memória deste agente está cheia (${MAX_MEMORIES}); apague algo antes.`);
+    const { tenantId } = this.tenant.require();
+    return this.db.client.agentMemory.create({
+      data: { tenantId, agentId, content: content.trim() },
+      select: { id: true, content: true, messageId: true, createdAt: true },
+    });
+  }
+
+  async deleteMemory(id: string) {
+    const { userId } = this.tenant.require();
+    const m = await this.db.client.agentMemory.findFirst({ where: { id, ...this.readableMemory(userId) }, select: { id: true } });
+    if (!m) throw new NotFoundException('Memória não encontrada');
+    await this.db.client.agentMemory.delete({ where: { id } });
+  }
+
+  private readableMemory(userId: string) {
+    return {
+      OR: [
+        { channelId: null },
+        { channel: { archivedAt: null, OR: [{ kind: 'PUBLIC' as const }, { members: { some: { userId } } }] } },
+      ],
+    };
+  }
+
+  // ---------- Validações ----------
+
+  private async agent(id: string) {
+    const agent = await this.db.client.agent.findFirst({ where: { id }, select: { id: true } });
+    if (!agent) throw new NotFoundException('Agente não encontrado');
+  }
+
+  /** Rotina e gatilho postam em canal (público ou privado), não em DM. */
+  private async channel(id: string) {
+    const channel = await this.db.client.channel.findFirst({ where: { id, archivedAt: null }, select: { kind: true } });
+    if (!channel) throw new BadRequestException('Canal não encontrado ou arquivado');
+    if (channel.kind !== 'PUBLIC' && channel.kind !== 'PRIVATE') throw new BadRequestException('Escolha um canal (não uma conversa direta)');
+  }
+}

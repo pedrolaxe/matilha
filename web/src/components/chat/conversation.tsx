@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import type { ChatMessage } from "@/lib/types";
 import { ChatComposer } from "./chat-composer";
 import { MessageList } from "./message-list";
 import { ThreadPanel } from "./thread-panel";
+import { SuggestionChips, type SuggestionsProps } from "./suggestion-chips";
 import { TypingIndicator } from "./typing-indicator";
 
 /**
@@ -26,6 +27,7 @@ export function Conversation({
   placeholder,
   canPost,
   onJoin,
+  suggestions,
 }: {
   channelId: string;
   /** "#general" ou o nome da pessoa: usado no painel da thread. */
@@ -36,7 +38,10 @@ export function Conversation({
   /** false: canal público em que a pessoa ainda não entrou. */
   canPost: boolean;
   onJoin?: () => void;
+  /** Pedidos sugeridos acima da caixa (página do agente). */
+  suggestions?: SuggestionsProps;
 }) {
+  const [draft, setDraft] = useState<{ id: number; text: string } | undefined>(undefined);
   const { slug } = useWorkspace();
   const call = useTenantApi();
   const queryClient = useQueryClient();
@@ -79,10 +84,14 @@ export function Conversation({
         {header}
         <MessageList channelId={channelId} emptyState={emptyState} onOpenThread={openThread} />
         <TypingIndicator channelId={channelId} />
+        {canPost && suggestions && (
+          <SuggestionChips {...suggestions} onPick={(text) => setDraft((d) => ({ id: (d?.id ?? 0) + 1, text }))} />
+        )}
         {canPost ? (
           <ChatComposer
             key={channelId}
             autoFocus
+            draft={draft}
             placeholder={placeholder}
             onSend={(content) => send.mutateAsync(content)}
             onTyping={() => sendTyping(channelId)}

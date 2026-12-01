@@ -320,7 +320,7 @@ describe('Integrações e tarefas (e2e)', () => {
 
     // As ferramentas foram oferecidas e o resultado da busca voltou para o modelo.
     const second = llm.calls.at(-2)!;
-    expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['jira_search', 'jira_get_issue', 'jira_create_issue', 'jira_add_comment']);
+    expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['memory_save', 'memory_forget', 'jira_search', 'jira_get_issue', 'jira_create_issue', 'jira_add_comment']);
     const toolResult = second.messages.find((m) => m.role === 'tool')!;
     expect(toolResult.content).toContain('NOW-1');
     expect(jiraCalls.slice(created).some((c) => c.method === 'POST')).toBe(false); // nada criado ainda
@@ -376,7 +376,7 @@ describe('Integrações e tarefas (e2e)', () => {
       const message = await waitFor(() =>
         prisma.message.findFirst({ where: { channelId: channel.body.id, agentId: ids.po, status: 'DONE' }, include: { approvals: true } }),
       );
-      expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['harness_list_plans', 'harness_read_plan', 'harness_save_plan']);
+      expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['memory_save', 'memory_forget', 'harness_list_plans', 'harness_read_plan', 'harness_save_plan']);
       expect(llm.calls.at(-2)!.messages.find((m) => m.role === 'tool')!.content).toContain('não está liberado');
       expect(message.approvals).toHaveLength(1);
       const approval = message.approvals[0];

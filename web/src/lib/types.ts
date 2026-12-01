@@ -364,3 +364,46 @@ export interface NotificationList {
   unread: number;
   items: AppNotification[];
 }
+
+/** Rotina agendada de um agente. */
+export interface AgentRoutine {
+  id: string;
+  agentId: string;
+  channelId: string;
+  name: string;
+  prompt: string;
+  days: number[];
+  time: string;
+  timezone: string;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastError: string | null;
+  /** "seg a sex às 09:00". */
+  schedule: string;
+  channel: { name: string | null; kind: string };
+}
+
+/** Gatilho por webhook de um agente (só admins veem: tem a URL secreta). */
+export interface AgentTrigger {
+  id: string;
+  agentId: string;
+  channelId: string;
+  name: string;
+  source: "sentry" | "azure-devops" | "generic";
+  token: string;
+  prompt: string;
+  filter: string | null;
+  enabled: boolean;
+  lastFiredAt: string | null;
+  fireCount: number;
+  channel: { name: string | null; kind: string };
+}
+
+export interface AgentMemory {
+  id: string;
+  content: string;
+  messageId: string | null;
+  createdAt: string;
+  /** Onde foi guardada; vazio = adicionada na tela. Memória de canal privado só aparece para quem está nele. */
+  channel: { name: string | null; kind: string } | null;
+}

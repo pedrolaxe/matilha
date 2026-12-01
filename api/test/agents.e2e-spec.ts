@@ -200,6 +200,34 @@ describe('Agentes (e2e)', () => {
     expect(all.body.some((a: { id: string }) => a.id === id)).toBe(true);
   });
 
+  it('sugestões do que pedir: geradas pelo modelo com o contexto, em cache, e de novo com refresh', async () => {
+    scripts.set(
+      '',
+      () => '```json\n["Resuma a [NOW-123] em critérios de aceite", "Quais histórias estão sem critério?", "Quebre o épico [NOW-2] em entregas"]\n```',
+    );
+    const before = llm.calls.length;
+    const first = await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    expect(first.body).toEqual({
+      source: 'model',
+      suggestions: ['Resuma a [NOW-123] em critérios de aceite', 'Quais histórias estão sem critério?', 'Quebre o épico [NOW-2] em entregas'],
+    });
+    expect(llm.calls.length).toBe(before + 1);
+    expect(llm.calls.at(-1)!.messages[1].content).toContain('Contexto da empresa (trecho)');
+    expect(llm.calls.at(-1)!.tools).toBeUndefined();
+
+    await as('ana').get(`/agents/${ids['po-ia']}/suggestions`).expect(200); // do cache
+    expect(llm.calls.length).toBe(before + 1);
+    await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    expect(llm.calls.length).toBe(before + 2);
+
+    // Resposta que não é uma lista: cai nas sugestões fixas.
+    scripts.set('', () => 'Desculpe, não entendi.');
+    const fallback = await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    expect(fallback.body.source).toBe('fallback');
+    expect(fallback.body.suggestions.length).toBeGreaterThan(0);
+    scripts.delete('');
+  });
+
   it('@menção: o agente responde em streaming, com contexto, e registra uso', async () => {
     const channelId = await privateChannel();
     const socket = await connect('pedro');

@@ -27,12 +27,15 @@ export function ChatComposer({
   onTyping,
   sending = false,
   autoFocus = false,
+  draft,
 }: {
   placeholder: string;
   onSend: (content: string) => Promise<unknown> | void;
   onTyping?: () => void;
   sending?: boolean;
   autoFocus?: boolean;
+  /** Texto para pôr na caixa (ex.: uma sugestão clicada). Um `id` novo substitui o que estiver escrito. */
+  draft?: { id: number; text: string };
 }) {
   const directory = useDirectory();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -41,6 +44,13 @@ export function ChatComposer({
   const [highlight, setHighlight] = useState(0);
   // Posição do cursor a aplicar logo depois do próximo render (inserção de menção/emoji).
   const pendingCaret = useRef<number | null>(null);
+  // Sugestão clicada: troca o texto na renderização e, no efeito, seleciona o primeiro [trecho a completar].
+  const [draftId, setDraftId] = useState<number | null>(null);
+  const selectedDraft = useRef<number | null>(null);
+  if (draft && draft.id !== draftId) {
+    setDraftId(draft.id);
+    setText(draft.text);
+  }
 
   useLayoutEffect(() => {
     const el = textarea.current;
@@ -49,7 +59,14 @@ export function ChatComposer({
       el.setSelectionRange(pendingCaret.current, pendingCaret.current);
       pendingCaret.current = null;
     }
-  }, [text]);
+    if (el && draft && draftId === draft.id && selectedDraft.current !== draftId) {
+      selectedDraft.current = draftId;
+      const blank = /\[[^\]]+\]/.exec(draft.text);
+      el.focus();
+      if (blank) el.setSelectionRange(blank.index, blank.index + blank[0].length);
+      else el.setSelectionRange(draft.text.length, draft.text.length);
+    }
+  }, [text, draft, draftId]);
 
   const suggestions = useMemo(() => {
     if (query === null) return [];

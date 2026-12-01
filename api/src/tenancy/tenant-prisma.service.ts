@@ -19,6 +19,9 @@ const TENANT_MODELS = new Set([
   'Task',
   'ToolApproval',
   'Notification',
+  'AgentRoutine',
+  'AgentTrigger',
+  'AgentMemory',
 ]);
 
 const WHERE_OPS = new Set([

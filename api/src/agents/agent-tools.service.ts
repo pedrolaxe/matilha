@@ -10,6 +10,8 @@ import { ADMIN_ROLES } from '../tenancy/tenant.guard.js';
 import type { MemberRole } from '../generated/prisma/enums.js';
 
 const RESULT_MAX_CHARS = 8000;
+const MAX_MEMORIES = 200;
+const MEMORY_MAX_CHARS = 500;
 
 interface BoundTool {
   integration: string;
@@ -25,6 +27,8 @@ export interface Toolbox {
 
 /** Texto curto do que a ferramenta está fazendo, para o "pensando…" do chat. */
 export function activityLabel(name: string, integrationName: string) {
+  if (name === 'memory_save') return 'Guardando na memória…';
+  if (name === 'memory_forget') return 'Apagando da memória…';
   if (name.includes('search')) return `Procurando no ${integrationName}…`;
   if (name.includes('get')) return `Lendo no ${integrationName}…`;
   return `Preparando ação no ${integrationName}…`;
@@ -45,9 +49,22 @@ export class AgentToolsService {
     private readonly realtime: RealtimeGateway,
   ) {}
 
-  async toolbox(tenantId: string, agentTools: unknown): Promise<Toolbox> {
+  /**
+   * `memory` (com agentId) acrescenta as ferramentas de memória do próprio
+   * agente: guardar e esquecer fatos que valem para as próximas conversas.
+   */
+  async toolbox(
+    tenantId: string,
+    agentTools: unknown,
+    memory?: { agentId: string; messageId: string | null; channelId: string | null },
+  ): Promise<Toolbox> {
     const allowed = new Set(Array.isArray(agentTools) ? agentTools.map(String) : []);
     const tools = new Map<string, BoundTool>();
+    if (memory) {
+      for (const tool of this.memoryTools(tenantId, memory.agentId, memory.messageId, memory.channelId)) {
+        tools.set(tool.name, { integration: 'memory', integrationName: 'memória', tool, config: null });
+      }
+    }
     if (allowed.size) {
       for (const { plugin, config } of await this.integrations.active(tenantId)) {
         if (!allowed.has(plugin.key)) continue;
@@ -66,6 +83,43 @@ export class AgentToolsService {
       },
     }));
     return { specs, tools };
+  }
+
+  /** Ferramentas da memória do agente (sem aprovação: só afetam o próprio agente, e a tela mostra tudo). */
+  private memoryTools(tenantId: string, agentId: string, messageId: string | null, channelId: string | null): AgentTool<unknown>[] {
+    return [
+      {
+        name: 'memory_save',
+        description:
+          'Guarda um fato curto para lembrar nas próximas conversas (ex.: "a NOW-861 foi para STG em 28/11", "o Pedro prefere planos com no máximo 6 passos"). Use para decisões, preferências e estados que vão importar depois; não guarde segredos nem o que já está no Jira.',
+        requiresApproval: false,
+        parameters: {
+          type: 'object',
+          properties: { content: { type: 'string', description: `O fato, em uma frase (até ${MEMORY_MAX_CHARS} caracteres)` } },
+          required: ['content'],
+        },
+        run: async (_cfg, args) => {
+          const content = typeof args.content === 'string' ? args.content.trim().slice(0, MEMORY_MAX_CHARS) : '';
+          if (content.length < 3) return { error: 'Fato vazio' };
+          const count = await this.prisma.agentMemory.count({ where: { tenantId, agentId } });
+          if (count >= MAX_MEMORIES) return { error: `Memória cheia (${MAX_MEMORIES}). Peça para alguém apagar o que não vale mais.` };
+          // O canal fica junto: memória de conversa privada só volta nela (e para quem está nela).
+          const m = await this.prisma.agentMemory.create({ data: { tenantId, agentId, content, messageId, channelId }, select: { id: true } });
+          return { saved: true, id: m.id };
+        },
+      },
+      {
+        name: 'memory_forget',
+        description: 'Apaga um fato da sua memória pelo id (quando ficou errado ou não vale mais).',
+        requiresApproval: false,
+        parameters: { type: 'object', properties: { id: { type: 'string', description: 'Id do fato' } }, required: ['id'] },
+        run: async (_cfg, args) => {
+          const id = typeof args.id === 'string' ? args.id : '';
+          const { count } = await this.prisma.agentMemory.deleteMany({ where: { id, tenantId, agentId } });
+          return count ? { forgotten: true } : { error: 'Fato não encontrado' };
+        },
+      },
+    ];
   }
 
   /** Executa uma chamada do modelo e devolve o texto que volta para ele. */

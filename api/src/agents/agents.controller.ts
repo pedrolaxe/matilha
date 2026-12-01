@@ -7,6 +7,7 @@ import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 import { ADMIN_ROLES, TenantRoles, TenantScoped } from '../tenancy/tenant.guard.js';
 import { AgentToolsService } from './agent-tools.service.js';
 import { AgentTriggersService } from './agent-triggers.service.js';
+import { AgentSuggestionsService } from './agent-suggestions.service.js';
 import { AgentsService } from './agents.service.js';
 
 const agentSchema = z.object({
@@ -36,6 +37,7 @@ const settingsSchema = z.object({
 });
 
 const listQuery = z.object({ all: z.enum(['0', '1']).optional() });
+const suggestionsQuery = z.object({ refresh: z.enum(['0', '1']).optional() });
 
 @TenantScoped()
 @Controller('agents')
@@ -45,6 +47,7 @@ export class AgentsController {
     private readonly llm: LlmConfigService,
     private readonly tenant: TenantContext,
     private readonly db: TenantPrisma,
+    private readonly suggestionsService: AgentSuggestionsService,
   ) {}
 
   @Get()
@@ -104,6 +107,12 @@ export class AgentsController {
   }
 
   /** Canal 1:1 com o agente (cria na primeira vez). */
+  /** O que pedir a este agente (página do agente). ?refresh=1 gera de novo. */
+  @Get(':id/suggestions')
+  suggestions(@Param('id', ParseUUIDPipe) id: string, @Query({ schema: suggestionsQuery }) query: z.infer<typeof suggestionsQuery>) {
+    return this.suggestionsService.forAgent(id, query.refresh === '1');
+  }
+
   @Post(':id/dm')
   @HttpCode(200)
   openDm(@Param('id', ParseUUIDPipe) id: string) {

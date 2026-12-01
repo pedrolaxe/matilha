@@ -7,11 +7,17 @@ import { AgentRunnerProcessor } from './agent-runner.processor.js';
 import { AgentToolsService } from './agent-tools.service.js';
 import { AGENT_QUEUE, AgentTriggersService } from './agent-triggers.service.js';
 import { AgentRunsController, AgentsController } from './agents.controller.js';
+import { AgentSuggestionsService } from './agent-suggestions.service.js';
+import { AgentAutomationService } from './automation/agent-automation.service.js';
+import { AutomationController, HooksController } from './automation/automation.controller.js';
+import { AutomationService } from './automation/automation.service.js';
+import { ROUTINE_QUEUE } from './automation/routines.js';
+import { RoutinesProcessor } from './automation/routines.processor.js';
 import { AgentsService } from './agents.service.js';
 
 @Module({
-  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE })],
-  controllers: [AgentsController, AgentRunsController],
-  providers: [AgentsService, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor],
+  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE }, { name: ROUTINE_QUEUE })],
+  controllers: [AgentsController, AgentRunsController, AutomationController, HooksController],
+  providers: [AgentsService, AgentSuggestionsService, AgentAutomationService, AutomationService, RoutinesProcessor, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor],
 })
 export class AgentsModule {}

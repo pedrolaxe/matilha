@@ -30,6 +30,8 @@ export interface PromptInput {
   tenantName: string;
   /** Contexto da empresa (igual para todos os agentes), antes das instruções do agente. */
   companyContext?: string | null;
+  /** Fatos que o agente guardou (mais novos primeiro). */
+  memories?: { id: string; content: string; createdAt: Date }[];
   where: string;
   directory: Directory;
   history: HistoryMessage[];
@@ -102,6 +104,12 @@ ${input.companyContext.trim()}
     agent.canMentionAgents && others.length
       ? `Outros agentes, que você aciona escrevendo @slug na resposta (só quando precisar deles de verdade):\n${others.join('\n')}`
       : 'Não chame outros agentes.',
+    input.memories?.length
+      ? `O que você guardou na memória (use memory_forget com o id se algo ficou errado):\n${input.memories
+          .map((m) => `- [${m.id}] ${m.createdAt.toISOString().slice(0, 10)}: ${m.content}`)
+          .join('\n')}`
+      : '',
+    'Você tem memória: guarde com memory_save o que vai importar em outras conversas (decisões, preferências, estados de tarefas).',
     'As mensagens da conversa chegam como "Autor: texto". Responda só com o seu texto, em markdown, sem prefixar seu nome.',
   ]
     .filter(Boolean)

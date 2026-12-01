@@ -83,6 +83,11 @@ export class AgentTriggersService implements OnModuleInit {
     }
   }
 
+  /** Rotina agendada ou evento externo: o agente responde à mensagem de sistema que acabou de entrar no canal. */
+  async fromSystem(t: { tenantId: string; agentId: string; channel: { id: string; kind: string }; message: { id: string } }) {
+    await this.enqueue({ ...t, message: { id: t.message.id, parentId: null }, chainId: randomUUID(), depth: 0, triggeredById: null });
+  }
+
   async isCancelled(chainId: string) {
     return (await this.redis.client.exists(cancelKey(chainId))) === 1;
   }

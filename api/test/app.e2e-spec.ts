@@ -184,6 +184,6 @@ describe('API (e2e)', () => {
     const me = await http.get('/api/auth/me').auth(viaLogin.body.accessToken, { type: 'bearer' }).expect(200);
     expect(me.body.user.name).toBe('Pessoa Renomeada');
     await http.post('/api/auth/login').send({ email: newUserEmail, password: 'terceira-senha-789' }).expect(200);
-  });
+  }, 20_000); // várias trocas de senha: cada hash scrypt leva ~0,3 s
 
 });
