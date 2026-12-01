@@ -206,7 +206,7 @@ describe('Agentes (e2e)', () => {
       () => '```json\n["Resuma a [NOW-123] em critérios de aceite", "Quais histórias estão sem critério?", "Quebre o épico [NOW-2] em entregas"]\n```',
     );
     const before = llm.calls.length;
-    const first = await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    const first = await as('pedro').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
     expect(first.body).toEqual({
       source: 'model',
       suggestions: ['Resuma a [NOW-123] em critérios de aceite', 'Quais histórias estão sem critério?', 'Quebre o épico [NOW-2] em entregas'],
@@ -217,12 +217,14 @@ describe('Agentes (e2e)', () => {
 
     await as('ana').get(`/agents/${ids['po-ia']}/suggestions`).expect(200); // do cache
     expect(llm.calls.length).toBe(before + 1);
-    await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200); // só admin gera de novo: a Ana lê o cache
+    expect(llm.calls.length).toBe(before + 1);
+    await as('pedro').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
     expect(llm.calls.length).toBe(before + 2);
 
     // Resposta que não é uma lista: cai nas sugestões fixas.
     scripts.set('', () => 'Desculpe, não entendi.');
-    const fallback = await as('ana').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
+    const fallback = await as('pedro').get(`/agents/${ids['po-ia']}/suggestions?refresh=1`).expect(200);
     expect(fallback.body.source).toBe('fallback');
     expect(fallback.body.suggestions.length).toBeGreaterThan(0);
     scripts.delete('');

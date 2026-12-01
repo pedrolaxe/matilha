@@ -49,10 +49,13 @@ export function MessageList({
   channelId,
   emptyState,
   onOpenThread,
+  bubbles = false,
 }: {
   channelId: string;
   emptyState: React.ReactNode;
   onOpenThread: (messageId: string) => void;
+  /** Mensagem direta: bolhas, as suas à direita. */
+  bubbles?: boolean;
 }) {
   const { slug } = useWorkspace();
   const call = useTenantApi();
@@ -88,17 +91,19 @@ export function MessageList({
 
   const messages = [...query.data.pages].reverse().flatMap((p) => p.messages);
   if (messages.length === 0) return <>{emptyState}</>;
-  return <Messages messages={messages} query={query} onOpenThread={onOpenThread} />;
+  return <Messages messages={messages} query={query} onOpenThread={onOpenThread} bubbles={bubbles} />;
 }
 
 function Messages({
   messages,
   query,
   onOpenThread,
+  bubbles,
 }: {
   messages: ChatMessage[];
   query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
   onOpenThread: (messageId: string) => void;
+  bubbles: boolean;
 }) {
   const highlight = useSearchParams().get("m");
 
@@ -137,6 +142,7 @@ function Messages({
                       compact={!newDay && isContinuation(prev, message)}
                       deletedCount={deletedCount}
                       onOpenThread={onOpenThread}
+                      bubbles={bubbles}
                     />
                   </MessageScrollerItem>
                 </Fragment>

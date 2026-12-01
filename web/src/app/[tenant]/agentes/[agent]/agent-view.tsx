@@ -77,7 +77,7 @@ export function AgentView() {
         items: suggestions.data?.suggestions ?? [],
         loading: suggestions.isPending,
         refreshing: refreshSuggestions.isPending,
-        onRefresh: () => refreshSuggestions.mutate(),
+        onRefresh: isAdmin ? () => refreshSuggestions.mutate() : undefined,
       }}
       header={
         <PageHeader

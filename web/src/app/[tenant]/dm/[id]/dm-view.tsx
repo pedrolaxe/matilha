@@ -55,6 +55,7 @@ export function DmView() {
       channelId={id}
       label={title}
       canPost
+      bubbles
       placeholder={`Mensagem para ${others.length === 1 ? first.name : "o grupo"}`}
       header={
         <PageHeader

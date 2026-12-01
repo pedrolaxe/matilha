@@ -108,7 +108,16 @@ describe('Agentes proativos (e2e)', () => {
 
     await as('pedro').patch(`/routines/${id}`, { enabled: false }).expect(200);
     expect((await queue.getJobSchedulers()).some((s) => s.key === id)).toBe(false);
-    expect((await as('ana').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(1);
+    // O canal é privado e a Ana não está nele: ela não vê a rotina, e o Pedro não aponta rotina para canal privado alheio.
+    expect((await as('pedro').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(1);
+    expect((await as('ana').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(0);
+    const anaChannel = (await as('ana').post('/channels', { name: `e2e-ana-${Date.now().toString(36)}`, kind: 'PRIVATE', memberIds: [] }).expect(201)).body.id as string;
+    try {
+      await as('pedro').post(`/agents/${ids.po}/routines`, { ...body, channelId: anaChannel }).expect(400);
+      await as('pedro').post(`/agents/${ids.po}/triggers`, { name: 'x', source: 'generic', channelId: anaChannel, prompt: 'y' }).expect(400);
+    } finally {
+      await prisma.channel.deleteMany({ where: { id: anaChannel } });
+    }
     await as('pedro').del(`/routines/${id}`).expect(204);
     expect((await as('pedro').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(0);
   });

@@ -107,10 +107,14 @@ export class AgentsController {
   }
 
   /** Canal 1:1 com o agente (cria na primeira vez). */
-  /** O que pedir a este agente (página do agente). ?refresh=1 gera de novo. */
+  /**
+   * O que pedir a este agente (página do agente). ?refresh=1 gera de novo, só para admin:
+   * a chamada ao modelo não entra no gasto das execuções, então o cache (7 dias) é o limite para os outros.
+   */
   @Get(':id/suggestions')
   suggestions(@Param('id', ParseUUIDPipe) id: string, @Query({ schema: suggestionsQuery }) query: z.infer<typeof suggestionsQuery>) {
-    return this.suggestionsService.forAgent(id, query.refresh === '1');
+    const refresh = query.refresh === '1' && ADMIN_ROLES.includes(this.tenant.require().role);
+    return this.suggestionsService.forAgent(id, refresh);
   }
 
   @Post(':id/dm')

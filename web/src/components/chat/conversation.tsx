@@ -28,6 +28,7 @@ export function Conversation({
   canPost,
   onJoin,
   suggestions,
+  bubbles = false,
 }: {
   channelId: string;
   /** "#general" ou o nome da pessoa: usado no painel da thread. */
@@ -40,6 +41,8 @@ export function Conversation({
   onJoin?: () => void;
   /** Pedidos sugeridos acima da caixa (página do agente). */
   suggestions?: SuggestionsProps;
+  /** Mensagem direta: lista em bolhas. */
+  bubbles?: boolean;
 }) {
   const [draft, setDraft] = useState<{ id: number; text: string } | undefined>(undefined);
   const { slug } = useWorkspace();
@@ -82,7 +85,7 @@ export function Conversation({
     <div className="flex min-h-0 flex-1">
       <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${threadId ? "max-md:hidden" : ""}`}>
         {header}
-        <MessageList channelId={channelId} emptyState={emptyState} onOpenThread={openThread} />
+        <MessageList channelId={channelId} emptyState={emptyState} onOpenThread={openThread} bubbles={bubbles} />
         <TypingIndicator channelId={channelId} />
         {canPost && suggestions && (
           <SuggestionChips {...suggestions} onPick={(text) => setDraft((d) => ({ id: (d?.id ?? 0) + 1, text }))} />

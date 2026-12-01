@@ -115,7 +115,10 @@ export class AgentToolsService {
         parameters: { type: 'object', properties: { id: { type: 'string', description: 'Id do fato' } }, required: ['id'] },
         run: async (_cfg, args) => {
           const id = typeof args.id === 'string' ? args.id : '';
-          const { count } = await this.prisma.agentMemory.deleteMany({ where: { id, tenantId, agentId } });
+          // Só o que este canal enxerga (o mesmo recorte do prompt): uma conversa não apaga fato de canal privado de outra.
+          const { count } = await this.prisma.agentMemory.deleteMany({
+            where: { id, tenantId, agentId, OR: [{ channelId: null }, ...(channelId ? [{ channelId }] : []), { channel: { kind: 'PUBLIC' as const } }] },
+          });
           return count ? { forgotten: true } : { error: 'Fato não encontrado' };
         },
       },
