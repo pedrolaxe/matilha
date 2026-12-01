@@ -94,6 +94,13 @@ export class ChannelsController {
     return this.channels.openDm(body.userIds);
   }
 
+  /** Exclui a conversa direta da minha lista. */
+  @Delete('dms/:id')
+  @HttpCode(204)
+  removeDm(@Param('id', ParseUUIDPipe) id: string) {
+    return this.channels.removeDm(id);
+  }
+
   @TenantRoles(...ADMIN_ROLES)
   @Post('channel-sections')
   createSection(@Body({ schema: sectionSchema }) body: z.infer<typeof sectionSchema>) {

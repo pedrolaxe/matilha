@@ -55,6 +55,7 @@ import { useSession } from "@/lib/session";
 import { PRESENCE_LABEL, PRESENCE_STATUSES, type Agent, type PresenceStatus, type Sidebar as SidebarData, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
+import { DmMenu } from "./dm-menu";
 import { PresenceDot, StatusDot } from "./presence-dot";
 import { useRealtime } from "./realtime-provider";
 import { useOpenSearch } from "./search-command";
@@ -413,6 +414,9 @@ function DirectMessagesGroup() {
             const href = `/${slug}/dm/${dm.id}`;
             const active = pathname === href;
             const first = dm.members[0];
+            const title = dm.members.map((m) => m.name.split(" ")[0]).join(", ");
+            const removed = dm.members.filter((m) => m.removed).length;
+            const allRemoved = removed > 0 && removed === dm.members.length;
             return (
               <SidebarMenuItem key={dm.id}>
                 <SidebarMenuButton
@@ -422,15 +426,26 @@ function DirectMessagesGroup() {
                 >
                   {first && (
                     <div className="relative">
-                      <UserAvatar name={first.name} avatarUrl={first.avatarUrl} size="sm" className="size-5" />
-                      {dm.members.length === 1 && (
+                      <UserAvatar
+                        name={first.name}
+                        avatarUrl={first.avatarUrl}
+                        size="sm"
+                        className={cn("size-5", allRemoved && "opacity-50 grayscale")}
+                      />
+                      {dm.members.length === 1 && !allRemoved && (
                         <PresenceDot userId={first.id} className="absolute -right-1 -bottom-1 size-2" />
                       )}
                     </div>
                   )}
-                  <span>{dm.members.map((m) => m.name.split(" ")[0]).join(", ")}</span>
+                  <span className={cn("truncate", allRemoved && "text-muted-foreground")}>{title}</span>
+                  {removed > 0 && (
+                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                      {allRemoved ? "(excluído)" : `(${removed} ${removed === 1 ? "excluído" : "excluídos"})`}
+                    </span>
+                  )}
                 </SidebarMenuButton>
-                {dm.unread > 0 && !active && <SidebarMenuBadge>{dm.unread}</SidebarMenuBadge>}
+                {dm.unread > 0 && !active && <SidebarMenuBadge className="group-hover/menu-item:hidden">{dm.unread}</SidebarMenuBadge>}
+                <DmMenu dmId={dm.id} title={title} />
               </SidebarMenuItem>
             );
           })}

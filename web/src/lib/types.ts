@@ -86,6 +86,8 @@ export interface UserBrief {
   id: string;
   name: string;
   avatarUrl: string | null;
+  /** Saiu da empresa (só vem nas listas de conversa direta e de membros). */
+  removed?: boolean;
 }
 
 export interface DirectMessage {

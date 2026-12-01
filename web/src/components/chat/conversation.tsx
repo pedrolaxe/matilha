@@ -29,6 +29,7 @@ export function Conversation({
   onJoin,
   suggestions,
   bubbles = false,
+  closedNotice,
 }: {
   channelId: string;
   /** "#general" ou o nome da pessoa: usado no painel da thread. */
@@ -43,6 +44,8 @@ export function Conversation({
   suggestions?: SuggestionsProps;
   /** Mensagem direta: lista em bolhas. */
   bubbles?: boolean;
+  /** Conversa fechada (ex.: a outra pessoa saiu da empresa): aviso no lugar da caixa de mensagem. */
+  closedNotice?: React.ReactNode;
 }) {
   const [draft, setDraft] = useState<{ id: number; text: string } | undefined>(undefined);
   const { slug } = useWorkspace();
@@ -90,7 +93,9 @@ export function Conversation({
         {canPost && suggestions && (
           <SuggestionChips {...suggestions} onPick={(text) => setDraft((d) => ({ id: (d?.id ?? 0) + 1, text }))} />
         )}
-        {canPost ? (
+        {closedNotice ? (
+          <div className="mx-4 mb-4 rounded-lg border bg-card p-3 text-sm text-muted-foreground">{closedNotice}</div>
+        ) : canPost ? (
           <ChatComposer
             key={channelId}
             autoFocus

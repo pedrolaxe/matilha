@@ -49,22 +49,32 @@ export function DmView() {
   const others = detail.data.members.filter((m) => m.id !== me.user.id);
   const title = others.map((m) => m.name).join(", ");
   const first = others[0];
+  const allRemoved = others.length > 0 && others.every((m) => m.removed);
+  const removedNames = others.filter((m) => m.removed).map((m) => m.name);
 
   return (
     <Conversation
       channelId={id}
       label={title}
       canPost
+      closedNotice={allRemoved ? "Esta pessoa foi excluída da empresa: não dá mais para mandar mensagens aqui." : undefined}
       bubbles
       placeholder={`Mensagem para ${others.length === 1 ? first.name : "o grupo"}`}
       header={
         <PageHeader
           title={title}
+          description={
+            removedNames.length > 0
+              ? allRemoved
+                ? "Excluído da empresa"
+                : `Excluído da empresa: ${removedNames.join(", ")}`
+              : undefined
+          }
           icon={
             first && (
               <div className="relative">
                 <UserAvatar name={first.name} avatarUrl={first.avatarUrl} size="sm" />
-                {others.length === 1 && <PresenceDot userId={first.id} className="absolute -right-0.5 -bottom-0.5" />}
+                {others.length === 1 && !allRemoved && <PresenceDot userId={first.id} className="absolute -right-0.5 -bottom-0.5" />}
               </div>
             )
           }

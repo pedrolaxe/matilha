@@ -64,6 +64,14 @@ export class ChannelsService {
   async assertCanPost(channelId: string) {
     const channel = await this.assertCanRead(channelId);
     const { userId, tenantId } = this.tenant.require();
+    if (channel.kind === 'DM') {
+      const others = await this.prisma.channelMember.findMany({
+        where: { channelId, memberType: 'USER', userId: { not: userId } },
+        select: { userId: true },
+      });
+      const active = await this.activeUserIds(others.flatMap((o) => (o.userId ? [o.userId] : [])));
+      if (active.size === 0) throw new ForbiddenException('Quem estava nesta conversa foi excluído da empresa');
+    }
     if (!(await this.isMember(channelId, userId))) {
       await this.addUsers(channel.id, [userId]);
       this.realtime.joinChannel(tenantId, [userId], channel.id);
@@ -97,6 +105,16 @@ export class ChannelsService {
       this.unreadCounts(userId, tenantId),
     ]);
 
+    // Quem foi removido da empresa continua na DM, marcado como "excluído".
+    const dmUserIds = [
+      ...new Set(
+        memberships.flatMap(({ channel }) =>
+          channel.kind === 'DM' ? channel.members.flatMap((m) => (m.user ? [m.user.id] : [])) : [],
+        ),
+      ),
+    ];
+    const active = await this.activeUserIds(dmUserIds);
+
     const channels = [];
     const dms = [];
     const agentDms = [];
@@ -105,7 +123,7 @@ export class ChannelsService {
       if (channel.kind === 'DM') {
         dms.push({
           id: channel.id,
-          members: channel.members.flatMap((m) => (m.user ? [m.user] : [])),
+          members: channel.members.flatMap((m) => (m.user ? [{ ...m.user, removed: !active.has(m.user.id) }] : [])),
           lastMessageAt: channel.lastMessageAt,
           ...counts,
         });
@@ -166,7 +184,8 @@ export class ChannelsService {
       select: { notifyLevel: true, user: { select: userBrief } },
       orderBy: { joinedAt: 'asc' },
     });
-    const users = members.flatMap((m) => (m.user ? [m.user] : []));
+    const active = await this.activeUserIds(members.flatMap((m) => (m.user ? [m.user.id] : [])));
+    const users = members.flatMap((m) => (m.user ? [{ ...m.user, removed: !active.has(m.user.id) }] : []));
     const mine = members.find((m) => m.user?.id === userId);
     return {
       id: channel.id,
@@ -268,6 +287,23 @@ export class ChannelsService {
     this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
   }
 
+  /**
+   * Excluir conversa direta: some da minha lista (a outra pessoa continua com o histórico).
+   * Se ninguém mais estiver nela, a conversa é apagada de vez. Abrir de novo com a mesma
+   * pessoa reaproveita a conversa e me põe de volta.
+   */
+  async removeDm(channelId: string) {
+    const channel = await this.assertCanRead(channelId);
+    if (channel.kind !== 'DM') throw new BadRequestException('Só conversas diretas podem ser excluídas');
+    const { userId, tenantId } = this.tenant.require();
+    await this.prisma.channelMember.deleteMany({ where: { channelId, userId } });
+    await this.notifications.forgetChannel(tenantId, userId, channelId);
+    this.realtime.leaveChannel(tenantId, [userId], channelId);
+    const left = await this.prisma.channelMember.count({ where: { channelId, memberType: 'USER' } });
+    if (left === 0) await this.db.client.channel.delete({ where: { id: channelId } });
+    this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
+  }
+
   async addMembers(channelId: string, rawIds: string[]) {
     const channel = await this.find(channelId);
     if (channel.kind !== 'PUBLIC' && channel.kind !== 'PRIVATE') throw new BadRequestException('Use uma nova conversa direta');
@@ -325,6 +361,15 @@ export class ChannelsService {
       }
       this.realtime.joinChannel(tenantId, memberIds, channel.id);
       this.realtime.emitToUsers(tenantId, memberIds, 'channel.changed', { channelId: channel.id });
+    } else {
+      // Quem tinha excluído a conversa volta para ela.
+      const present = await this.prisma.channelMember.findMany({ where: { channelId: channel.id }, select: { userId: true } });
+      const missing = memberIds.filter((id) => !present.some((p) => p.userId === id));
+      if (missing.length) {
+        await this.addUsers(channel.id, missing);
+        this.realtime.joinChannel(tenantId, missing, channel.id);
+        this.realtime.emitToUsers(tenantId, missing, 'channel.changed', { channelId: channel.id });
+      }
     }
     return { id: channel.id };
   }
@@ -345,6 +390,11 @@ export class ChannelsService {
     await this.findSection(sectionId);
     await this.db.client.channelSection.delete({ where: { id: sectionId } });
     this.realtime.emitToTenant(tenantId, 'channel.changed', {});
+  }
+
+  /** Quem destes ainda é membro ativo da empresa atual. */
+  private async activeUserIds(ids: string[]) {
+    return new Set(await this.validUsers([...new Set(ids)]));
   }
 
   /** Ids de usuários ativos da empresa atual (descarta os de fora). */

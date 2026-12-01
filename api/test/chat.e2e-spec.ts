@@ -177,6 +177,55 @@ describe('Chat (e2e)', () => {
     expect(sidebar.body.dms.find((d: { id: string }) => d.id === first.body.id).members[0].id).toBe(ids.pedro);
   });
 
+  it('excluir DM tira da minha lista; quem saiu da empresa aparece como excluído', async () => {
+    // O grupo Pedro+Ana+Bruno pode já existir no banco de dev: aí não apagamos no fim.
+    const before = await as('pedro').get('/channels');
+    const existed = before.body.dms.some((d: { members: { id: string }[] }) => d.members.length === 2 &&
+      [ids.ana, ids.bruno].every((id) => d.members.some((m) => m.id === id)));
+    const group = await as('pedro').post('/dms', { userIds: [ids.ana, ids.bruno] }).expect(200);
+    const dmId: string = group.body.id;
+    const pair = await as('pedro').post('/dms', { userIds: [ids.bruno] }).expect(200);
+    const listed = (who: string) =>
+      as(who)
+        .get('/channels')
+        .then((r) => r.body.dms.find((d: { id: string }) => d.id === dmId));
+
+    // Bruno exclui: some só da lista dele; abrir de novo devolve a mesma conversa.
+    await as('bruno').del(`/dms/${dmId}`).expect(204);
+    expect(await listed('bruno')).toBeUndefined();
+    expect(await listed('ana')).toBeDefined();
+    await as('bruno').get(`/channels/${dmId}/messages`).expect(404);
+    await as('pedro').del(`/dms/${ids.general}`).expect(400);
+    const reopened = await as('bruno').post('/dms', { userIds: [ids.pedro, ids.ana] }).expect(200);
+    expect(reopened.body.id).toBe(dmId);
+    expect(await listed('bruno')).toBeDefined();
+
+    // Bruno removido da empresa: marcado como excluído e a DM 1:1 fecha para envio.
+    const membership = await prisma.membership.findFirstOrThrow({
+      where: { userId: ids.bruno, tenant: { slug: TENANT } },
+      select: { id: true },
+    });
+    await prisma.membership.update({ where: { id: membership.id }, data: { status: 'DISABLED' } });
+    try {
+      const dm = await listed('pedro');
+      expect(dm.members.find((m: { id: string }) => m.id === ids.bruno).removed).toBe(true);
+      expect(dm.members.find((m: { id: string }) => m.id === ids.ana).removed).toBe(false);
+      const detail = await as('pedro').get(`/channels/${pair.body.id}`).expect(200);
+      expect(detail.body.members.find((m: { id: string }) => m.id === ids.bruno).removed).toBe(true);
+      await as('pedro').post(`/channels/${pair.body.id}/messages`, { content: 'oi?' }).expect(403);
+      // No grupo ainda tem a Ana: dá para escrever.
+      const msg = await as('pedro').post(`/channels/${dmId}/messages`, { content: 'seguimos' }).expect(201);
+      createdMessages.push(msg.body.id);
+    } finally {
+      await prisma.membership.update({ where: { id: membership.id }, data: { status: 'ACTIVE' } });
+    }
+
+    // Todos excluem: a conversa é apagada.
+    if (existed) return;
+    for (const who of ['pedro', 'ana', 'bruno']) await as(who).del(`/dms/${dmId}`).expect(204);
+    expect(await prisma.channel.findUnique({ where: { id: dmId } })).toBeNull();
+  });
+
   it('canal privado, procurar canais e digitando', async () => {
     const name = `e2e-${Date.now().toString(36)}`;
     const created = await as('pedro')
