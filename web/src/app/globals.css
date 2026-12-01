@@ -121,6 +121,45 @@
   --sidebar-ring: oklch(0.7 0.12 80);
 }
 
+/*
+ * Tema "Verde": preto neutro em camadas (barra lateral mais escura que o
+ * conteúdo, cartões um degrau acima), texto branco e cinza claro, destaque
+ * em verde-limão (#ceff00) com texto preto por cima. Escolhido no menu do usuário.
+ */
+.dark[data-palette="green"] {
+  --background: oklch(0.185 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.215 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.255 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.945 0.225 123);
+  --primary-foreground: oklch(0.15 0 0);
+  --secondary: oklch(0.27 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.255 0 0);
+  --muted-foreground: oklch(0.77 0 0);
+  --accent: oklch(0.28 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.68 0.2 25);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 12%);
+  --ring: oklch(0.945 0.225 123);
+  --chart-1: oklch(0.945 0.225 123);
+  --chart-2: oklch(0.8 0.19 123);
+  --chart-3: oklch(0.66 0.15 123);
+  --chart-4: oklch(0.52 0.1 123);
+  --chart-5: oklch(0.4 0.06 123);
+  --sidebar: oklch(0.13 0 0);
+  --sidebar-foreground: oklch(0.86 0 0);
+  --sidebar-primary: oklch(0.945 0.225 123);
+  --sidebar-primary-foreground: oklch(0.15 0 0);
+  --sidebar-accent: oklch(0.23 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 6%);
+  --sidebar-ring: oklch(0.945 0.225 123);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

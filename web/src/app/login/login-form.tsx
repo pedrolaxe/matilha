@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { homePath, useSession } from "@/lib/session";
+import { PasswordInput } from "@/components/password-input";
 
 const MIN_PASSWORD = 8;
 
@@ -67,7 +68,7 @@ function SignIn({ onChangePassword }: { onChangePassword: () => void }) {
             </Field>
             <Field>
               <FieldLabel htmlFor="password">Senha</FieldLabel>
-              <Input id="password" name="password" type="password" autoComplete="current-password" required />
+              <PasswordInput id="password" name="password" autoComplete="current-password" required />
             </Field>
             <Button type="submit" disabled={pending}>
               {pending && <Spinner data-icon="inline-start" />}
@@ -135,16 +136,16 @@ function ChangePassword({ onBack }: { onBack: () => void }) {
             </Field>
             <Field>
               <FieldLabel htmlFor="change-current">Senha atual</FieldLabel>
-              <Input id="change-current" name="currentPassword" type="password" autoComplete="current-password" required />
+              <PasswordInput id="change-current" name="currentPassword" autoComplete="current-password" required />
             </Field>
             <Field>
               <FieldLabel htmlFor="change-new">Nova senha</FieldLabel>
-              <Input id="change-new" name="newPassword" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required />
+              <PasswordInput id="change-new" name="newPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
               <FieldDescription>Pelo menos {MIN_PASSWORD} caracteres.</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="change-confirm">Confirmar nova senha</FieldLabel>
-              <Input id="change-confirm" name="confirmPassword" type="password" autoComplete="new-password" minLength={MIN_PASSWORD} required />
+              <PasswordInput id="change-confirm" name="confirmPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
             </Field>
             <Button type="submit" disabled={pending}>
               {pending && <Spinner data-icon="inline-start" />}

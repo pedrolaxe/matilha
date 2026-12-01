@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { ROLE_LABEL, type MemberRole } from "@/lib/types";
+import { PasswordInput } from "@/components/password-input";
 
 interface InvitePreview {
   email: string;
@@ -104,10 +105,9 @@ export function AcceptInvite() {
             )}
             <Field>
               <FieldLabel htmlFor="password">Senha</FieldLabel>
-              <Input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
                 autoComplete={hasAccount ? "current-password" : "new-password"}
                 required
                 minLength={8}

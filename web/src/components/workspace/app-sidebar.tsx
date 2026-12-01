@@ -57,7 +57,6 @@ import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
 import { PresenceDot, StatusDot } from "./presence-dot";
 import { useRealtime } from "./realtime-provider";
-import { ProfileDialog } from "./profile-dialog";
 import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
@@ -443,10 +442,9 @@ function DirectMessagesGroup() {
 }
 
 function NavUser() {
-  const { me } = useWorkspace();
+  const { me, slug } = useWorkspace();
   const { logout } = useSession();
   const router = useRouter();
-  const [profileOpen, setProfileOpen] = useState(false);
   const { statusOf, myStatus, setMyStatus } = useRealtime();
   const status = statusOf(me.user.id);
 
@@ -490,7 +488,7 @@ function NavUser() {
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setProfileOpen(true)}>
+              <DropdownMenuItem onClick={() => router.push(`/${slug}/perfil`)}>
                 <UserPenIcon />
                 Editar perfil
               </DropdownMenuItem>
@@ -504,7 +502,6 @@ function NavUser() {
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       </SidebarMenuItem>
     </SidebarMenu>
   );
