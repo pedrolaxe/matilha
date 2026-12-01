@@ -15,7 +15,7 @@ import { PresenceDot } from "@/components/workspace/presence-dot";
 import { useRealtime } from "@/components/workspace/realtime-provider";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
-import { ROLE_LABEL, type TeamMember } from "@/lib/types";
+import { PRESENCE_LABEL, ROLE_LABEL, type TeamMember } from "@/lib/types";
 
 /**
  * Mini perfil de uma pessoa (clique no nome ou no avatar dentro do canal):
@@ -41,7 +41,7 @@ export function UserProfilePopover({
 
 function ProfileCard({ user, onDone }: { user: { id: string; name: string; avatarUrl?: string | null }; onDone: () => void }) {
   const { me, slug } = useWorkspace();
-  const { online } = useRealtime();
+  const { statusOf } = useRealtime();
   const members = useTenantQuery<TeamMember[]>(["members"], "/team/members");
   const member = members.data?.find((m) => m.user.id === user.id);
   const isMe = user.id === me.user.id;
@@ -82,7 +82,7 @@ function ProfileCard({ user, onDone }: { user: { id: string; name: string; avata
           {member?.title && <span className="truncate text-xs text-muted-foreground">{member.title}</span>}
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             {member && <Badge variant="secondary">{ROLE_LABEL[member.role]}</Badge>}
-            <span>{online.has(user.id) ? "Online" : "Offline"}</span>
+            <span>{PRESENCE_LABEL[statusOf(user.id)]}</span>
           </div>
         </div>
       </div>

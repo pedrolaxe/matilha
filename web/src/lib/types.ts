@@ -1,5 +1,15 @@
 export type MemberRole = "OWNER" | "ADMIN" | "TECH_LEAD" | "PO" | "DEV" | "QA" | "MEMBER";
 
+/** Status de presença: o que a pessoa escolhe; "away" também vem sozinho quando ela fica parada. */
+export type PresenceStatus = "available" | "away" | "busy" | "offline";
+export const PRESENCE_STATUSES: PresenceStatus[] = ["available", "away", "busy", "offline"];
+export const PRESENCE_LABEL: Record<PresenceStatus, string> = {
+  available: "Disponível",
+  away: "Ausente",
+  busy: "Ocupado",
+  offline: "Offline",
+};
+
 export const ROLE_LABEL: Record<MemberRole, string> = {
   OWNER: "Dono",
   ADMIN: "Admin",

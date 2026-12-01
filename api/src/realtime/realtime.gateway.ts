@@ -14,7 +14,7 @@ import type { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Env } from '../config/env.js';
 import { RedisService } from './redis.service.js';
-import { channelRoom, tenantRoom, userRoom, type SocketData } from './rooms.js';
+import { channelRoom, tenantRoom, userRoom, type PresenceStatus, type SocketData } from './rooms.js';
 
 /**
  * Tempo real. O cliente conecta com `auth: { token, tenant }` (access token + slug
@@ -28,6 +28,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   private readonly verifier: JwtVerifier;
   /** Fecha o socket quando o access token vence: o cliente renova e reconecta. */
   private readonly expiry = new Map<string, NodeJS.Timeout>();
+  /** Último status mandado para a empresa, por pessoa: só avisa quando muda. */
+  private readonly lastStatus = new Map<string, PresenceStatus>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -70,8 +72,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         userRoom(data.tenantId, data.userId),
         ...channels.map((c) => channelRoom(c.channelId)),
       ]);
-      const count = await this.redis.client.hincrby(presenceKey(data.tenantId), data.userId, 1);
-      if (count === 1) this.emitToTenant(data.tenantId, 'presence', { userId: data.userId, online: true });
+      await this.redis.client.hincrby(presenceKey(data.tenantId), data.userId, 1);
+      await this.broadcastStatus(data.tenantId, data.userId);
     } catch (e) {
       socket.emit('auth_error', { message: (e as Error).message });
       socket.disconnect(true);
@@ -85,10 +87,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!data?.userId) return;
     const key = presenceKey(data.tenantId);
     const count = await this.redis.client.hincrby(key, data.userId, -1);
-    if (count <= 0) {
-      await this.redis.client.hdel(key, data.userId);
-      this.emitToTenant(data.tenantId, 'presence', { userId: data.userId, online: false });
-    }
+    if (count <= 0) await this.redis.client.hdel(key, data.userId);
+    await this.broadcastStatus(data.tenantId, data.userId);
+  }
+
+  /** O navegador avisa quando a pessoa fica parada e quando volta (ausente automático). */
+  @SubscribeMessage('idle')
+  async idle(@ConnectedSocket() socket: Socket, @MessageBody() body: { idle?: boolean }) {
+    const data = socket.data as SocketData;
+    if (!data?.userId) return;
+    data.idle = body?.idle === true;
+    await this.broadcastStatus(data.tenantId, data.userId);
   }
 
   /** "Fulano está digitando…" para os outros do canal. */
@@ -104,8 +113,49 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     });
   }
 
-  async onlineUserIds(tenantId: string): Promise<string[]> {
-    return this.redis.client.hkeys(presenceKey(tenantId));
+  /** Status de quem está conectado (quem escolheu "offline" fica de fora). */
+  async statuses(tenantId: string): Promise<Record<string, PresenceStatus>> {
+    const ids = await this.redis.client.hkeys(presenceKey(tenantId));
+    const out: Record<string, PresenceStatus> = {};
+    for (const id of ids) {
+      const status = await this.statusOf(tenantId, id);
+      if (status !== 'offline') out[id] = status;
+    }
+    return out;
+  }
+
+  /** O que a pessoa escolheu (padrão: disponível). */
+  async chosenStatus(tenantId: string, userId: string): Promise<PresenceStatus> {
+    return ((await this.redis.client.hget(statusKey(tenantId), userId)) as PresenceStatus | null) ?? 'available';
+  }
+
+  async setStatus(tenantId: string, userId: string, status: PresenceStatus) {
+    if (status === 'available') await this.redis.client.hdel(statusKey(tenantId), userId);
+    else await this.redis.client.hset(statusKey(tenantId), userId, status);
+    await this.broadcastStatus(tenantId, userId);
+    return { status, effective: await this.statusOf(tenantId, userId) };
+  }
+
+  /**
+   * Status que os outros veem: desconectado ou "offline" escolhido = offline;
+   * "disponível" com todas as abas paradas = ausente; o resto é o escolhido.
+   */
+  private async statusOf(tenantId: string, userId: string): Promise<PresenceStatus> {
+    if (!(await this.redis.client.hexists(presenceKey(tenantId), userId))) return 'offline';
+    const chosen = await this.chosenStatus(tenantId, userId);
+    if (chosen !== 'available') return chosen;
+    const sockets = await this.server.in(userRoom(tenantId, userId)).fetchSockets();
+    const idle = sockets.length > 0 && sockets.every((s) => (s.data as SocketData).idle === true);
+    return idle ? 'away' : 'available';
+  }
+
+  private async broadcastStatus(tenantId: string, userId: string) {
+    const status = await this.statusOf(tenantId, userId);
+    const key = `${tenantId}:${userId}`;
+    if (this.lastStatus.get(key) === status) return;
+    if (status === 'offline') this.lastStatus.delete(key);
+    else this.lastStatus.set(key, status);
+    this.emitToTenant(tenantId, 'presence', { userId, status, online: status !== 'offline' });
   }
 
   emitToChannel(channelId: string, event: string, payload: unknown) {
@@ -164,3 +214,5 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 }
 
 const presenceKey = (tenantId: string) => `presence:${tenantId}`;
+/** Escolha de cada pessoa; não é apagada ao subir (o `presence:*` do afterInit não pega este prefixo). */
+const statusKey = (tenantId: string) => `presence-status:${tenantId}`;

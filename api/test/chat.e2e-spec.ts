@@ -31,6 +31,8 @@ describe('Chat (e2e)', () => {
       http.post(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
     patch: (path: string, body?: object) =>
       http.patch(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
+    put: (path: string, body?: object) =>
+      http.put(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT).send(body),
     del: (path: string) => http.delete(`/api${path}`).auth(tokens[who], { type: 'bearer' }).set('x-tenant', TENANT),
   });
 
@@ -201,5 +203,46 @@ describe('Chat (e2e)', () => {
     sockets.push(socket);
     const error = await next<{ message: string }>(socket, 'auth_error');
     expect(error.message).toMatch(/Token/);
+  });
+
+  it('status: escolhido pela pessoa, ausente sozinho quando ela fica parada, e "offline" some da lista', async () => {
+    type Presence = { userId: string; status: string; online: boolean };
+    // Ausente só quando todas as abas estão paradas: fecha os sockets dos testes anteriores.
+    for (const s of sockets.splice(0)) s.disconnect();
+    await new Promise((r) => setTimeout(r, 200));
+    const anaSocket = await connect('ana');
+    const pedroSocket = await connect('pedro');
+    const pedroIs = (status: string) => next<Presence>(anaSocket, 'presence', (p) => p.userId === ids.pedro && p.status === status);
+    const statusSeenByAna = async () => (await as('ana').get('/presence').expect(200)).body.statuses[ids.pedro] as string | undefined;
+    try {
+      expect(await statusSeenByAna()).toBe('available');
+
+      // Ausente automático: o navegador avisa que parou e que voltou.
+      let change = pedroIs('away');
+      pedroSocket.emit('idle', { idle: true });
+      await change;
+      change = pedroIs('available');
+      pedroSocket.emit('idle', { idle: false });
+      await change;
+
+      // Ocupado escolhido não vira ausente por estar parado.
+      change = pedroIs('busy');
+      await as('pedro').put('/presence', { status: 'busy' }).expect(200);
+      await change;
+      expect((await as('pedro').get('/presence').expect(200)).body.mine).toBe('busy');
+      pedroSocket.emit('idle', { idle: true });
+      await new Promise((r) => setTimeout(r, 200));
+      expect(await statusSeenByAna()).toBe('busy');
+
+      // "Aparecer offline": conectado, mas fora da lista dos outros.
+      change = pedroIs('offline');
+      await as('pedro').put('/presence', { status: 'offline' }).expect(200);
+      expect((await change).online).toBe(false);
+      expect(await statusSeenByAna()).toBeUndefined();
+
+      await as('pedro').put('/presence', { status: 'sumido' }).expect(400);
+    } finally {
+      await as('pedro').put('/presence', { status: 'available' }).expect(200);
+    }
   });
 });

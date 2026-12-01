@@ -29,6 +29,8 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -50,10 +52,11 @@ import {
 } from "@/components/ui/sidebar";
 import { AgentAvatar, initials, UserAvatar } from "@/components/avatars";
 import { useSession } from "@/lib/session";
-import type { Agent, Sidebar as SidebarData, TeamMember } from "@/lib/types";
+import { PRESENCE_LABEL, PRESENCE_STATUSES, type Agent, type PresenceStatus, type Sidebar as SidebarData, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
-import { PresenceDot } from "./presence-dot";
+import { PresenceDot, StatusDot } from "./presence-dot";
+import { useRealtime } from "./realtime-provider";
 import { ProfileDialog } from "./profile-dialog";
 import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
@@ -444,6 +447,8 @@ function NavUser() {
   const { logout } = useSession();
   const router = useRouter();
   const [profileOpen, setProfileOpen] = useState(false);
+  const { statusOf, myStatus, setMyStatus } = useRealtime();
+  const status = statusOf(me.user.id);
 
   async function signOut() {
     await logout();
@@ -457,16 +462,31 @@ function NavUser() {
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
             <div className="relative">
               <UserAvatar name={me.user.name} avatarUrl={me.user.avatarUrl} />
-              <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-sidebar bg-green-500" />
+              <StatusDot status={status} className="absolute -right-0.5 -bottom-0.5" />
             </div>
             <div className="grid flex-1 text-left leading-tight">
               <span className="truncate font-medium">{me.user.name}</span>
-              <span className="truncate text-xs text-muted-foreground">Online</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {PRESENCE_LABEL[status]}
+                {status === "away" && myStatus === "available" && " (parado)"}
+              </span>
             </div>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="min-w-56">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{me.user.email}</DropdownMenuLabel>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Status</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={myStatus} onValueChange={(v) => setMyStatus(v as PresenceStatus)}>
+                {PRESENCE_STATUSES.map((s) => (
+                  <DropdownMenuRadioItem key={s} value={s} closeOnClick>
+                    <StatusDot status={s} className="border-popover" />
+                    {s === "offline" ? "Aparecer offline" : PRESENCE_LABEL[s]}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
