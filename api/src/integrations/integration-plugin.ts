@@ -81,6 +81,8 @@ export interface IntegrationPlugin<C = Record<string, unknown>> {
   /** Nome de um ícone do lucide (o front mapeia). */
   icon: string;
   configSchema: z.ZodType<C>;
+  /** Campos que dizem para onde os segredos vão: mudou um deles, o segredo salvo não vale e precisa ser digitado de novo. */
+  secretsBoundTo?: string[];
   testConnection(config: C): Promise<ConnectionResult>;
   tasks?: TasksProvider<C>;
   /** Com `tasks`: se esta configuração fornece tarefas (ex.: "ler tarefas" ligado). Sem o método, sim. */

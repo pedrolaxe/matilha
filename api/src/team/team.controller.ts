@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { MemberRole } from '../generated/prisma/enums.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 import { ADMIN_ROLES, TenantRoles, TenantScoped } from '../tenancy/tenant.guard.js';
@@ -49,6 +50,7 @@ const presenceSchema = z.object({ status: z.enum(PRESENCE_STATUSES) });
 export class TeamController {
   constructor(
     private readonly db: TenantPrisma,
+    private readonly prisma: PrismaService,
     private readonly tenant: TenantContext,
     private readonly invites: InvitesService,
     private readonly realtime: RealtimeGateway,
@@ -128,6 +130,10 @@ export class TeamController {
       await this.ensureAnotherOwner(target.id);
     }
     await this.db.client.membership.update({ where: { id }, data: { status: 'DISABLED' } });
+    // Sai dos canais: se voltar um dia, não recupera sozinho o acesso aos privados. (DMs ficam, marcadas como excluído.)
+    await this.prisma.channelMember.deleteMany({
+      where: { userId: target.userId, channel: { tenantId: scope.tenantId, kind: { in: ['PUBLIC', 'PRIVATE'] } } },
+    });
     this.realtime.disconnectUser(scope.tenantId, target.userId);
   }
 

@@ -27,6 +27,16 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content }: { content: s
         rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
         urlTransform={(url) => (url.startsWith("mention:") ? url : defaultUrlTransform(url))}
         components={{
+          // Imagem de fora não carrega: um texto que engane o agente poderia mandar dados na URL.
+          img({ src, alt }) {
+            const url = typeof src === "string" ? src : "";
+            if (!url) return <>{alt}</>;
+            return (
+              <a href={url} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2">
+                {alt || "imagem"} ({url})
+              </a>
+            );
+          },
           a({ href, children }) {
             if (href?.startsWith("mention:")) {
               const [, type, id] = href.split(":");

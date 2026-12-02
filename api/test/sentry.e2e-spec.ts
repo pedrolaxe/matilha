@@ -57,6 +57,7 @@ function fakeSentry(calls: string[]) {
     }
     if (path === `${ORG}/shortids/NOW-FRONT-1A3/`) return send(200, { groupId: '901', projectSlug: 'now-front' });
     if (path.startsWith(`${ORG}/shortids/`)) return send(404, { detail: 'not found' });
+    if (path === `${ORG}/issues/990/`) return send(200, { ...issue('990', 'OUTRO-1', 'Segredo'), project: { id: '13', slug: 'outro' } });
     if (path === `${ORG}/issues/901/`) return send(200, issue('901', 'NOW-FRONT-1A3', "TypeError: reading 'id'"));
     if (path === `${ORG}/issues/901/events/latest/`) {
       return send(200, {
@@ -171,6 +172,7 @@ describe('Sentry (e2e)', () => {
       code: '> 42 | return first.id;',
     });
     expect(await run('sentry_get_issue', { issue: 'NOW-FRONT-ZZZ' })).toEqual({ error: 'Issue não encontrada nesta organização' });
+    expect(await run('sentry_get_issue', { issue: '990' })).toEqual({ error: 'Issue não encontrada nos projetos configurados' });
     await expect(run('sentry_get_issue', { issue: '../../admin' })).rejects.toThrow('não é um id de issue');
     await expect(run('sentry_summary', { project: 'outro' })).rejects.toThrow('não está entre os configurados');
   });

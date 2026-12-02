@@ -39,6 +39,7 @@ services:
       dockerfile: api/Dockerfile
       target: migrate
     environment: &api-env
+      NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-agent}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agent_central}
       REDIS_URL: redis://redis:6379
     depends_on:
@@ -52,7 +53,6 @@ services:
     restart: unless-stopped
     environment:
       <<: *api-env
-      NODE_ENV: production
       API_PORT: 4100
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3100}
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET}

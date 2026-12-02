@@ -86,7 +86,7 @@ export class ChannelsService {
     const [sections, memberships, unread] = await Promise.all([
       this.db.client.channelSection.findMany({ select: { id: true, name: true, order: true }, orderBy: { order: 'asc' } }),
       this.prisma.channelMember.findMany({
-        where: { userId, channel: { tenantId, archivedAt: null } },
+        where: { userId, hiddenAt: null, channel: { tenantId, archivedAt: null } },
         select: {
           channel: {
             select: {
@@ -288,20 +288,30 @@ export class ChannelsService {
   }
 
   /**
-   * Excluir conversa direta: some da minha lista (a outra pessoa continua com o histórico).
-   * Se ninguém mais estiver nela, a conversa é apagada de vez. Abrir de novo com a mesma
-   * pessoa reaproveita a conversa e me põe de volta.
+   * Excluir conversa direta: só esconde da minha lista. Continuo membro, então a outra
+   * pessoa segue podendo escrever, e uma mensagem nova traz a conversa de volta.
    */
   async removeDm(channelId: string) {
     const channel = await this.assertCanRead(channelId);
     if (channel.kind !== 'DM') throw new BadRequestException('Só conversas diretas podem ser excluídas');
     const { userId, tenantId } = this.tenant.require();
-    await this.prisma.channelMember.deleteMany({ where: { channelId, userId } });
+    const now = new Date();
+    await this.prisma.channelMember.updateMany({ where: { channelId, userId }, data: { hiddenAt: now, lastReadAt: now } });
     await this.notifications.forgetChannel(tenantId, userId, channelId);
-    this.realtime.leaveChannel(tenantId, [userId], channelId);
-    const left = await this.prisma.channelMember.count({ where: { channelId, memberType: 'USER' } });
-    if (left === 0) await this.db.client.channel.delete({ where: { id: channelId } });
     this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
+  }
+
+  /** A conversa volta à lista de quem a excluiu (todos, ou só estas pessoas). */
+  async unhide(channelId: string, userIds?: string[]) {
+    const { tenantId } = this.tenant.require();
+    const hidden = await this.prisma.channelMember.findMany({
+      where: { channelId, hiddenAt: { not: null }, ...(userIds ? { userId: { in: userIds } } : {}) },
+      select: { userId: true },
+    });
+    const ids = hidden.flatMap((m) => (m.userId ? [m.userId] : []));
+    if (!ids.length) return;
+    await this.prisma.channelMember.updateMany({ where: { channelId, userId: { in: ids } }, data: { hiddenAt: null } });
+    this.realtime.emitToUsers(tenantId, ids, 'channel.changed', { channelId });
   }
 
   async addMembers(channelId: string, rawIds: string[]) {
@@ -362,14 +372,7 @@ export class ChannelsService {
       this.realtime.joinChannel(tenantId, memberIds, channel.id);
       this.realtime.emitToUsers(tenantId, memberIds, 'channel.changed', { channelId: channel.id });
     } else {
-      // Quem tinha excluído a conversa volta para ela.
-      const present = await this.prisma.channelMember.findMany({ where: { channelId: channel.id }, select: { userId: true } });
-      const missing = memberIds.filter((id) => !present.some((p) => p.userId === id));
-      if (missing.length) {
-        await this.addUsers(channel.id, missing);
-        this.realtime.joinChannel(tenantId, missing, channel.id);
-        this.realtime.emitToUsers(tenantId, missing, 'channel.changed', { channelId: channel.id });
-      }
+      await this.unhide(channel.id, [userId]);
     }
     return { id: channel.id };
   }

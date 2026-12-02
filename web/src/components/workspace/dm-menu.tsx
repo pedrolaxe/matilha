@@ -66,8 +66,8 @@ export function DmMenu({ dmId, title }: { dmId: string; title: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Excluir a conversa com {title}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Ela sai da sua lista e as notificações dela somem. Quem ainda está na conversa continua vendo as mensagens; se
-              você mandar mensagem de novo para a mesma pessoa, o histórico volta.
+              Ela sai da sua lista e as notificações dela somem. A outra pessoa continua vendo as mensagens. Se alguém
+              escrever de novo, a conversa volta com o histórico.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

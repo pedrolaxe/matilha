@@ -56,6 +56,7 @@ function issue(key: string, summary: string, category: 'new' | 'indeterminate' |
 /** Jira Cloud falso: só o que o plugin usa. */
 function fakeJira(calls: JiraCall[]) {
   const issues = [issue('NOW-1', 'Login com SSO', 'indeterminate', 'acc-pedro'), issue('NOW-2', 'Tela de agenda', 'new')];
+  const outside = issue('SECRET-1', 'De outro projeto', 'new');
   return createServer((req: IncomingMessage, res) => {
     let raw = '';
     req.on('data', (c) => (raw += c));
@@ -85,12 +86,14 @@ function fakeJira(calls: JiraCall[]) {
       if (url.pathname === '/rest/api/3/user/search') return send(200, [{ accountId: 'acc-pedro', emailAddress: url.searchParams.get('query') }]);
       if (url.pathname === '/rest/api/3/search/jql') {
         const jql = url.searchParams.get('jql') ?? '';
+        if (jql.includes('SECRET')) return send(200, { issues: [...issues, outside] });
         const list = jql.includes('assignee = "acc-pedro"') ? issues.filter((i) => i.fields.assignee) : issues;
         return send(200, { issues: list });
       }
       const one = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/.exec(url.pathname);
       if (one) {
-        const found = issues.find((i) => i.key === one[1]);
+        // NOW-7 foi movida: a chave antiga responde com a nova.
+        const found = one[1] === 'SECRET-1' || one[1] === 'NOW-7' ? outside : issues.find((i) => i.key === one[1]);
         return found ? send(200, found) : send(404, { errorMessages: ['Issue does not exist'] });
       }
       if (url.pathname === '/rest/api/3/issue' && req.method === 'POST') return send(201, { id: '99', key: 'NOW-99' });
@@ -255,6 +258,20 @@ describe('Integrações e tarefas (e2e)', () => {
     await as('pedro').put('/integrations/jira/config', config).expect(200);
     // Salvar de novo sem o token mantém o que estava.
     await as('pedro').put('/integrations/jira/config', { ...config, apiToken: '' }).expect(200);
+    // Endereço novo não leva o token salvo: precisa digitar de novo (nada sai para o servidor novo).
+    const evil = createServer((_req, res) => {
+      evilHits++;
+      res.end('{}');
+    });
+    let evilHits = 0;
+    await new Promise<void>((resolve) => evil.listen(0, '127.0.0.1', resolve));
+    const evilUrl = `http://127.0.0.1:${(evil.address() as AddressInfo).port}`;
+    await as('pedro').post('/integrations/jira/test', { siteUrl: evilUrl }).expect(400);
+    await as('pedro').put('/integrations/jira/config', { ...config, siteUrl: evilUrl, apiToken: '' }).expect(400);
+    expect(evilHits).toBe(0);
+    evil.close();
+    await as('pedro').put('/integrations/jira/config', { ...config, siteUrl: `${jiraUrl}/`, apiToken: '' }).expect(200); // só a barra
+    await as('pedro').put('/integrations/jira/config', { ...config, apiToken: '' }).expect(200);
     const row = await prisma.integrationInstall.findUniqueOrThrow({ where: { tenantId_key: { tenantId: ids.tenant, key: 'jira' } } });
     expect(row.configEnc).not.toContain(TOKEN);
 
@@ -298,6 +315,33 @@ describe('Integrações e tarefas (e2e)', () => {
     await as('pedro').post('/tasks', { title: 'não pode' }).expect(400);
   });
 
+  it('Jira só mostra e muda os projetos liberados', async () => {
+    await as('ana').get('/tasks/SECRET-1').expect(404);
+    await as('ana').get('/tasks/NOW-7').expect(404); // movida para outro projeto
+    expect((await as('ana').get('/tasks/lookup?keys=SECRET-1,NOW-1').expect(200)).body.map((t: { key: string }) => t.key)).toEqual(['NOW-1']);
+
+    const tools = app.get(JiraPlugin).tools;
+    const tool = (name: string) => tools.find((t) => t.name === name)!;
+    const cfg = { siteUrl: jiraUrl, email: 'pedro@empresa.com', apiToken: TOKEN, projectKeys: 'NOW' };
+    const found = (await tool('jira_search').run(cfg, { jql: 'project = SECRET ORDER BY created ASC' })) as { key: string }[];
+    expect(found.map((i) => i.key)).toEqual(['NOW-1', 'NOW-2']);
+    const sent = new URL(jiraCalls.at(-1)!.path, 'http://x').searchParams.get('jql');
+    expect(sent).toBe('project in (NOW) AND (project = SECRET) ORDER BY created ASC');
+    await expect(tool('jira_search').run(cfg, { jql: 'a = 1) OR (project = SECRET' })).rejects.toThrow('JQL inválido');
+    expect(await tool('jira_get_issue').run(cfg, { key: 'SECRET-1' })).toEqual({ error: 'Issue não encontrada' });
+
+    const before = jiraCalls.filter((c) => c.method === 'POST').length;
+    await expect(tool('jira_create_issue').run(cfg, { projectKey: 'SECRET', summary: 'x' })).rejects.toThrow('não está liberado');
+    await expect(tool('jira_add_comment').run(cfg, { key: 'NOW-7', body: 'x' })).rejects.toThrow('fora dos projetos');
+    expect(() => tool('jira_add_comment').preview!(cfg, { key: 'SECRET-1', body: 'x' })).toThrow('não está liberado');
+    expect(jiraCalls.filter((c) => c.method === 'POST')).toHaveLength(before);
+
+    // Com JQL base, quem decide é ela.
+    const based = { ...cfg, baseJql: 'project = NOW OR labels = x' };
+    expect(await tool('jira_get_issue').run(based, { key: 'NOW-1' })).toMatchObject({ key: 'NOW-1' });
+    expect(new URL(jiraCalls.at(-1)!.path, 'http://x').searchParams.get('jql')).toBe('(project = NOW OR labels = x) AND key = NOW-1 ORDER BY updated DESC');
+  });
+
   it('agente usa o Jira: lê na hora e criar issue espera aprovação', async () => {
     const channel = await as('pedro').post('/channels', { name: `e2e-int-${Date.now().toString(36)}`, kind: 'PRIVATE', memberIds: [ids.ana] }).expect(201);
     channels.push(channel.body.id);
@@ -317,6 +361,7 @@ describe('Integrações e tarefas (e2e)', () => {
     expect(message.content).toBe('Achei a NOW-1 e preparei a nova issue; falta aprovar.');
     expect(message.approvals).toHaveLength(1);
     expect(message.approvals[0]).toMatchObject({ status: 'PENDING', summary: 'Criar Task em NOW: “Critérios do SSO”', requestedForId: ids.ana });
+    expect(message.approvals[0].preview).toContain('Dado...'); // a descrição inteira aparece antes de aprovar
 
     // As ferramentas foram oferecidas e o resultado da busca voltou para o modelo.
     const second = llm.calls.at(-2)!;
@@ -345,6 +390,7 @@ describe('Integrações e tarefas (e2e)', () => {
       prisma.message.findFirst({ where: { channelId: channel.body.id, agentId: ids.po, status: 'DONE' }, include: { approvals: true } }),
     );
     expect(message.content).toContain('só acontece depois que alguém aprovar');
+    expect(message.approvals[0].preview).toBe('Revisado');
     const id = message.approvals[0].id;
     await as('ana').post(`/approvals/${id}/approve`).expect(403); // Ana não é admin nem chamou o agente
     const dto = await as('pedro').post(`/approvals/${id}/reject`).expect(200);

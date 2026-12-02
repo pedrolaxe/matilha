@@ -141,6 +141,10 @@ describe('Agentes proativos (e2e)', () => {
     expect(system.content).toContain('TypeError: x is undefined');
     expect(system.content).toContain('Investigue e proponha a correção.');
     await agentReply(before);
+    // Evento de fora não grava nem apaga memória.
+    const offered = llm.calls.at(-1)!.tools?.map((t) => t.function.name) ?? [];
+    expect(offered).not.toContain('memory_save');
+    expect(offered).not.toContain('memory_forget');
 
     expect((await http.post(`/api/hooks/${token}`).send(sentry('production')).expect(202)).body).toEqual({ fired: false, reason: 'Evento repetido' });
     expect((await http.post(`/api/hooks/${token}`).send(sentry('staging', '902')).expect(202)).body).toEqual({ fired: false, reason: 'Não contém "production"' });
@@ -183,6 +187,9 @@ describe('Agentes proativos (e2e)', () => {
     const forget = box.tools.get('memory_forget')!;
     expect(await forget.tool.run(null, { id: saved.id })).toEqual({ forgotten: true });
     expect(await forget.tool.run(null, { id: saved.id })).toEqual({ error: 'Fato não encontrado' });
+
+    // O que o admin escreveu na tela o agente não apaga.
+    expect(await forget.tool.run(null, { id: added.body.id })).toEqual({ error: 'Fato não encontrado' });
 
     await as('ana').del(`/memories/${added.body.id}`).expect(403);
     await as('pedro').del(`/memories/${added.body.id}`).expect(204);

@@ -282,6 +282,8 @@ model ChannelMember {
    */
   notifyLevel NotifyLevel @default(MENTIONS)
   joinedAt    DateTime    @default(now())
+  /// DM que a pessoa excluiu da lista dela (volta com mensagem nova ou ao abrir de novo).
+  hiddenAt    DateTime?
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)

@@ -266,11 +266,11 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
       run: async (cfg, args) => {
         const id = await this.resolveIssue(cfg, str(args.issue));
         if (!id) return { error: 'Issue não encontrada nesta organização' };
-        const [issue, event, projects] = await Promise.all([
-          this.api<RawIssue>(cfg, `/issues/${id}/`),
-          this.api<RawEvent>(cfg, `/issues/${id}/events/latest/`).catch(() => null),
-          this.projects(cfg),
-        ]);
+        const [issue, projects] = await Promise.all([this.api<RawIssue>(cfg, `/issues/${id}/`), this.projects(cfg)]);
+        // Com a lista de projetos preenchida, issue de outro projeto é como se não existisse.
+        const listed = projects.some((p) => p.id === issue.body.project?.id || p.slug === issue.body.project?.slug);
+        if (parseProjects(cfg.projects).length && !listed) return { error: 'Issue não encontrada nos projetos configurados' };
+        const event = await this.api<RawEvent>(cfg, `/issues/${id}/events/latest/`).catch(() => null);
         const repo = projects.find((p) => p.id === issue.body.project?.id || p.slug === issue.body.project?.slug)?.repo ?? null;
         return {
           ...this.issue(issue.body),

@@ -16,12 +16,14 @@ async function upsertUser(name: string, email: string, password: string, isSuper
   const passwordHash = await hasher.hash(password);
   return prisma.user.upsert({
     where: { email },
-    update: { name, isSuperAdmin, passwordHash },
+    update: { name, isSuperAdmin }, // rodar de novo não troca a senha de ninguém
     create: { name, email, passwordHash, isSuperAdmin },
   });
 }
 
 async function main() {
+  // Cria contas fictícias com a mesma senha: em produção use prisma/create-admin.ts.
+  if (process.env.NODE_ENV === 'production') throw new Error('O seed é só de desenvolvimento. Em produção: tsx prisma/create-admin.ts');
   const adminName = process.env.SEED_ADMIN_NAME || 'Pedro Laxe';
   const adminEmail = process.env.SEED_ADMIN_EMAIL;
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;

@@ -7,6 +7,7 @@ import { LlmConfigService } from '../llm/llm-config.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AGENT_LIMITS, buildPrompt, linkMentions, type Directory, type HistoryMessage } from './agent-context.js';
 import { AgentMessagesService } from './agent-messages.service.js';
+import { HOOK_PREFIX } from './automation/hooks.js';
 import { activityLabel, AgentToolsService } from './agent-tools.service.js';
 import { AGENT_QUEUE, AgentTriggersService, type AgentJob } from './agent-triggers.service.js';
 
@@ -140,7 +141,9 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const message = await this.messages.start({ ...place, parentId });
     await this.prisma.agentRun.update({ where: { id: run.id }, data: { status: 'RUNNING', messageId: message.id, model } });
 
-    const box = await this.tools.toolbox(run.tenantId, run.agent.tools, { agentId: run.agentId, messageId: message.id, channelId: channel.id });
+    // Evento de fora não grava nem apaga memória (nem os agentes chamados por ele).
+    const memory = (await this.startedByWebhook(run.chainId)) ? undefined : { agentId: run.agentId, messageId: message.id, channelId: channel.id };
+    const box = await this.tools.toolbox(run.tenantId, run.agent.tools, memory);
     const toolCtx = {
       tenantId: run.tenantId,
       runId: run.id,
@@ -321,6 +324,14 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       box.specs.length = 0;
       yield* this.llm.stream({ apiKey, model, messages, temperature: agent.temperature, maxTokens: agent.maxTokens }, signal);
     }
+  }
+
+  /** A cadeia começou num webhook? (a primeira mensagem é de sistema, com a marca dele) */
+  private async startedByWebhook(chainId: string) {
+    const first = await this.prisma.agentRun.findFirst({ where: { chainId, depth: 0 }, select: { triggerMessageId: true } });
+    if (!first) return false;
+    const message = await this.prisma.message.findUnique({ where: { id: first.triggerMessageId }, select: { authorType: true, content: true } });
+    return message?.authorType === 'SYSTEM' && message.content.startsWith(HOOK_PREFIX);
   }
 
   /** Últimas mensagens do canal (ou da thread) até a que acionou o agente. */

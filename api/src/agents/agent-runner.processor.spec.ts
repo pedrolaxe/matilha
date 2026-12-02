@@ -50,6 +50,7 @@ describe('AgentRunnerProcessor', () => {
     const prisma = {
       agentMemory: { findMany: vi.fn().mockResolvedValue([]) },
       agentRun: {
+        findFirst: vi.fn().mockResolvedValue({ triggerMessageId: 'trigger' }),
         findUnique: vi.fn().mockResolvedValue({
           id: 'run1',
           status: 'QUEUED',

@@ -201,6 +201,10 @@ export class IntegrationsService {
     const install = await this.prisma.integrationInstall.findUnique({ where: { tenantId_key: { tenantId, key } } });
     const saved = install?.configEnc ? (this.open(install.configEnc) ?? {}) : {};
     const merged: Values = { ...saved };
+    // Senão um admin trocaria o endereço e o token salvo iria para o servidor dele.
+    const norm = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\/+$/, '') : '');
+    const moved = (entry.plugin.secretsBoundTo ?? []).some((f) => f in input && f in saved && norm(input[f]) !== norm(saved[f]));
+    if (moved && [...entry.secrets].some((k) => !input[k])) throw new BadRequestException('O endereço mudou: digite o token de novo.');
     for (const [k, v] of Object.entries(input)) {
       if (entry.secrets.has(k) && (v === undefined || v === null || v === '')) continue;
       merged[k] = v;

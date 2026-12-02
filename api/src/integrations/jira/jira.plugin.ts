@@ -13,6 +13,7 @@ import {
   type TaskQuery,
 } from '../integration-plugin.js';
 import { adfToText, textToAdf } from './adf.js';
+import { splitOrderBy } from './jql.js';
 
 const CACHE_TTL_S = 60;
 const ISSUE_KEY = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/;
@@ -85,6 +86,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   readonly description = 'A página Tarefas mostra as issues do Jira, issues citadas no chat viram cartões e os agentes consultam e criam issues (com aprovação).';
   readonly icon = 'jira';
   readonly configSchema: ReturnType<typeof buildSchema>;
+  readonly secretsBoundTo = ['siteUrl'];
   readonly previewPattern = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/g;
 
   constructor(
@@ -115,7 +117,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
       const issue = await this.cached(cfg, `issue:${key}`, () =>
         this.request<JiraIssue | null>(cfg, `/rest/api/3/issue/${key}?fields=${FIELDS},description`, {}, true),
       );
-      return issue ? this.toTask(cfg, issue, true) : null;
+      return issue && (await this.inScope(cfg, issue.key)) ? this.toTask(cfg, issue, true) : null;
     },
   };
 
@@ -134,9 +136,10 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
       },
       run: async (cfg, args) => {
         const max = Math.min(Number(args.max) || 10, 20);
-        const jql = typeof args.jql === 'string' && args.jql.trim() ? args.jql.trim() : this.jql(cfg, [this.textClause(str(args.query))]);
+        const free = str(args.jql).trim();
+        const jql = free ? this.scopedJql(cfg, free) : this.jql(cfg, [this.textClause(str(args.query))]);
         const issues = await this.search(cfg, jql, max);
-        return issues.map((i) => this.compact(cfg, i));
+        return issues.filter((i) => this.projectAllowed(cfg, i.key)).map((i) => this.compact(cfg, i));
       },
     },
     {
@@ -169,7 +172,18 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
         required: ['projectKey', 'summary'],
       },
       describe: (args) => `Criar ${str(args.issueType) || 'Task'} em ${str(args.projectKey)}: “${str(args.summary)}”`,
+      preview: (cfg, args) => {
+        this.requireProject(cfg, str(args.projectKey));
+        return [
+          `Projeto: ${str(args.projectKey).toUpperCase()}`,
+          `Tipo: ${str(args.issueType) || 'Task'}`,
+          `Título: ${str(args.summary).slice(0, 250)}`,
+          '',
+          str(args.description) || '(sem descrição)',
+        ].join('\n');
+      },
       run: async (cfg, args) => {
+        this.requireProject(cfg, str(args.projectKey));
         const created = await this.request<{ key: string }>(cfg, '/rest/api/3/issue', {
           method: 'POST',
           body: JSON.stringify({
@@ -197,9 +211,18 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
         required: ['key', 'body'],
       },
       describe: (args) => `Comentar em ${str(args.key)}`,
+      preview: (cfg, args) => {
+        const key = str(args.key).toUpperCase();
+        if (!ISSUE_KEY.test(key)) throw new IntegrationError('Chave de issue inválida');
+        if (!str(args.body).trim()) throw new IntegrationError('O comentário está vazio.');
+        this.requireProject(cfg, key);
+        return str(args.body);
+      },
       run: async (cfg, args) => {
         const key = str(args.key).toUpperCase();
         if (!ISSUE_KEY.test(key)) throw new IntegrationError('Chave de issue inválida');
+        // Lê antes: confere o escopo com a chave atual (issue movida de projeto responde pela chave antiga).
+        if (!(await this.tasks.get(cfg, key))) throw new IntegrationError(`${key} não existe ou está fora dos projetos liberados.`);
         await this.request(cfg, `/rest/api/3/issue/${key}/comment`, {
           method: 'POST',
           body: JSON.stringify({ body: textToAdf(str(args.body)) }),
@@ -228,6 +251,36 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
     else if (cfg.projectKeys) clauses.unshift(`project in (${cfg.projectKeys.split(',').map((k) => k.trim()).join(', ')})`);
     else if (clauses.length === 0) clauses.push('updated >= -90d');
     return `${clauses.join(' AND ')} ORDER BY updated DESC`;
+  }
+
+  /** JQL livre do modelo, sempre dentro do filtro configurado. */
+  private scopedJql(cfg: JiraConfig, free: string) {
+    if (!cfg.baseJql && !cfg.projectKeys) return free;
+    const split = splitOrderBy(free);
+    if (!split) throw new IntegrationError('JQL inválido (aspas ou parênteses não fecham).');
+    const jql = this.jql(cfg, split.where ? [`(${split.where})`] : []);
+    return split.orderBy ? jql.replace(/ORDER BY updated DESC$/, () => split.orderBy) : jql;
+  }
+
+  /** Com JQL base quem decide é ela (substitui a lista de projetos). */
+  private projectAllowed(cfg: JiraConfig, keyOrProject: string) {
+    const keys = (cfg.projectKeys ?? '')
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean);
+    return Boolean(cfg.baseJql) || !keys.length || keys.includes(keyOrProject.toUpperCase().split('-')[0]);
+  }
+
+  private requireProject(cfg: JiraConfig, keyOrProject: string) {
+    if (!this.projectAllowed(cfg, keyOrProject)) {
+      throw new IntegrationError(`O projeto ${keyOrProject.toUpperCase().split('-')[0]} não está liberado nesta integração.`);
+    }
+  }
+
+  private async inScope(cfg: JiraConfig, key: string) {
+    if (!cfg.baseJql) return this.projectAllowed(cfg, key);
+    const found = await this.search(cfg, this.jql(cfg, [`key = ${key}`]), 1);
+    return found.some((i) => i.key === key);
   }
 
   private textClause(raw: string) {

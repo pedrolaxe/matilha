@@ -23,3 +23,4 @@ Monorepo pnpm: `api/` (NestJS 12 ESM + Prisma 7) e `web/` (Next.js 16 + shadcn b
 - Rate limit: `RateLimitModule` vem depois do `AuthenticationModule` (precisa de `request.user`); o e2e sobe os limites pelo `vitest.config.e2e.ts`.
 - Não rode `pnpm add` com o `pnpm dev` ligado: o Turbopack fica recarregando a página em loop; reinicie o dev depois.
 - Smoke do front: `pnpm --filter web test:e2e` (Playwright com o Chrome instalado, usa o dev rodando e o seed).
+- Segurança: integração só lê e muda o que a configuração libera (Jira: `inScope`/`scopedJql`; Sentry: lista de projetos); ação com aprovação precisa de `preview` com o conteúdo inteiro; `secretsBoundTo` obriga a redigitar o token quando o endereço muda; imagem em mensagem vira link (não carrega de fora); cadeia que começa em webhook não recebe as ferramentas de memória. Excluir DM só marca `ChannelMember.hiddenAt` (mensagem nova traz de volta). Seed é só de dev; em produção, `prisma/create-admin.ts`.

@@ -1,5 +1,8 @@
 /** Leitura dos webhooks que acionam agentes: só o que importa vira texto para o canal. */
 
+/** Começo da mensagem de sistema de um webhook (a de rotina é outra). */
+export const HOOK_PREFIX = '⚡';
+
 export type HookSource = 'sentry' | 'azure-devops' | 'generic';
 export const HOOK_SOURCES: HookSource[] = ['sentry', 'azure-devops', 'generic'];
 export const SOURCE_LABEL: Record<HookSource, string> = { sentry: 'Sentry', 'azure-devops': 'Azure DevOps', generic: 'Webhook' };
