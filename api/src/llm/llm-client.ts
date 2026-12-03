@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { Injectable, Logger } from '@nestjs/common';
 
 export interface ToolCall {
   id: string;
@@ -59,11 +60,27 @@ export abstract class LlmClient {
 
 const BASE_URL = 'https://openrouter.ai/api/v1';
 
+/** Pausas antes de cada nova tentativa, só quando a conexão nem abriu. */
+const RETRY_DELAYS_MS = [500, 1500];
+const CONNECT_ERRORS = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
+
+type NetworkError = Error & { code?: string; syscall?: string; errors?: NetworkError[] };
+
+/** A conexão nem abriu? Aí o pedido não chegou ao OpenRouter e repetir não cobra duas vezes. */
+function neverConnected(cause: NetworkError | undefined): boolean {
+  if (!cause) return false;
+  // Uma tentativa por endereço (IPv4 e IPv6): todas precisam ter falhado ao conectar.
+  if (cause.errors?.length) return cause.errors.every(neverConnected);
+  return CONNECT_ERRORS.has(cause.code ?? '') || (cause.code === 'ETIMEDOUT' && cause.syscall === 'connect');
+}
+
 /** OpenRouter (API compatível com a da OpenAI), via fetch e SSE. */
 @Injectable()
 export class OpenRouterClient extends LlmClient {
+  private readonly logger = new Logger(OpenRouterClient.name);
+
   async *stream(req: ChatRequest, signal: AbortSignal): AsyncIterable<ChatChunk> {
-    const res = await fetch(`${BASE_URL}/chat/completions`, {
+    const res = await this.request('/chat/completions', {
       method: 'POST',
       signal,
       headers: {
@@ -132,7 +149,7 @@ export class OpenRouterClient extends LlmClient {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    const res = await fetch(`${BASE_URL}/models`);
+    const res = await this.request('/models');
     if (!res.ok) throw new LlmError(await errorMessage(res));
     const body = (await res.json()) as { data: OpenRouterModel[] };
     const perMillion = (v?: string) => (v === undefined || Number(v) < 0 ? null : Number(v) * 1_000_000);
@@ -146,6 +163,23 @@ export class OpenRouterClient extends LlmClient {
         completionPrice: perMillion(m.pricing?.completion),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** `fetch` que tenta de novo se a conexão não abrir. Cancelamento (signal) passa direto. */
+  private async request(path: string, init: RequestInit = {}): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await fetch(`${BASE_URL}${path}`, init);
+      } catch (e) {
+        if (init.signal?.aborted) throw e;
+        const cause = (e as Error).cause as NetworkError | undefined;
+        const reason = cause?.code ?? cause?.message ?? (e as Error).message;
+        const retry = neverConnected(cause) && attempt < RETRY_DELAYS_MS.length;
+        this.logger.warn(`sem conexão com o OpenRouter em ${path} (${reason})${retry ? '; tentando de novo' : ''}`);
+        if (!retry) throw new LlmError('Não consegui falar com o OpenRouter. Tente de novo em instantes.', { cause: e });
+        await sleep(RETRY_DELAYS_MS[attempt], undefined, { signal: init.signal ?? undefined });
+      }
+    }
   }
 }
 
