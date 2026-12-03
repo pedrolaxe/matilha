@@ -365,17 +365,20 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
   private async directory(tenantId: string): Promise<Directory> {
     const [members, agents] = await Promise.all([
       this.prisma.membership.findMany({
-        where: { tenantId, status: 'ACTIVE' },
-        select: { role: true, title: true, user: { select: { id: true, name: true } } },
+        where: { tenantId, status: { in: ['ACTIVE', 'DISABLED'] } },
+        select: { status: true, role: true, title: true, user: { select: { id: true, name: true } } },
       }),
       this.prisma.agent.findMany({
         where: { tenantId },
         select: { id: true, name: true, slug: true, description: true, isActive: true },
       }),
     ]);
+    const active = members.filter((m) => m.status === 'ACTIVE');
+    const former = members.filter((m) => m.status === 'DISABLED');
     return {
-      users: new Map(members.map((m) => [m.user.id, { name: m.user.name, role: m.title ?? ROLE_LABEL[m.role] }])),
+      users: new Map(active.map((m) => [m.user.id, { name: m.user.name, role: m.title ?? ROLE_LABEL[m.role] }])),
       agents: new Map(agents.map((a) => [a.id, a])),
+      former: new Map(former.map((m) => [m.user.id, { name: m.user.name }])),
     };
   }
 

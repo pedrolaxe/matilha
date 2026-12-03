@@ -22,7 +22,8 @@ export function toMentionTokens(text: string, directory: Directory) {
 export function fromMentionTokens(content: string, directory: Directory) {
   return content.replace(/<@(user|agent):([0-9a-f-]{36})>/g, (raw, type: string, id: string) => {
     const entry = directory.get(type, id);
-    return entry ? `@${entry.name}` : raw;
+    // Quem saiu fica como token: o nome não voltaria a ser menção ao salvar a edição.
+    return entry && !entry.removed ? `@${entry.name}` : raw;
   });
 }
 

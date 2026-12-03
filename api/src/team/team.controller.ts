@@ -91,6 +91,16 @@ export class TeamController {
     });
   }
 
+  /** Quem saiu da empresa: só id e nome, para as menções e mensagens antigas. */
+  @Get('team/former-members')
+  async formerMembers() {
+    const rows = await this.db.client.membership.findMany({
+      where: { status: 'DISABLED' },
+      select: { user: { select: { id: true, name: true } } },
+    });
+    return rows.map((r) => r.user);
+  }
+
   @Patch('team/members/:id')
   async updateMember(
     @Param('id', ParseUUIDPipe) id: string,

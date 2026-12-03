@@ -12,11 +12,14 @@ export interface DirectoryEntry {
   hint: string | null;
   avatarUrl: string | null;
   color: string | null;
+  /** Saiu da empresa: tem nome nas mensagens antigas, mas fica fora do autocomplete. */
+  removed?: boolean;
 }
 
 /** Pessoas e agentes da empresa: autocomplete de @ e nomes das menções. */
 export function useDirectory() {
   const members = useTenantQuery<TeamMember[]>(["members"], "/team/members");
+  const former = useTenantQuery<{ id: string; name: string }[]>(["members", "former"], "/team/former-members");
   const agents = useTenantQuery<Agent[]>(["agents"], "/agents");
 
   return useMemo(() => {
@@ -38,7 +41,16 @@ export function useDirectory() {
         color: a.color,
       })),
     ];
-    const byKey = new Map(entries.map((e) => [`${e.type}:${e.id}`, e]));
+    const removed: DirectoryEntry[] = (former.data ?? []).map((u) => ({
+      type: "user",
+      id: u.id,
+      name: u.name,
+      hint: null,
+      avatarUrl: null,
+      color: null,
+      removed: true,
+    }));
+    const byKey = new Map([...removed, ...entries].map((e) => [`${e.type}:${e.id}`, e]));
     return { entries, get: (type: string, id: string) => byKey.get(`${type}:${id}`) };
-  }, [members.data, agents.data]);
+  }, [members.data, former.data, agents.data]);
 }

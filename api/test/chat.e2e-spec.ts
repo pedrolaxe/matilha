@@ -237,6 +237,8 @@ describe('Chat (e2e)', () => {
       const dm = await as('pedro').post('/dms', { userIds: [user.id] }).expect(200);
       createdChannels.push(dm.body.id);
       await as('pedro').del(`/team/members/${member.id}`).expect(204);
+      const former = await as('ana').get('/team/former-members').expect(200);
+      expect(former.body).toContainEqual({ id: user.id, name: 'Temporária' });
       const left = await prisma.channelMember.findMany({ where: { userId: user.id }, select: { channelId: true } });
       expect(left.map((m) => m.channelId)).toEqual([dm.body.id]); // só a DM fica
     } finally {

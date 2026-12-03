@@ -18,7 +18,11 @@ function withMentionLinks(content: string, nameOf: (type: string, id: string) =>
 export const ChatMarkdown = memo(function ChatMarkdown({ content }: { content: string }) {
   const directory = useDirectory();
   const { me } = useWorkspace();
-  const source = withMentionLinks(content, (type, id) => directory.get(type, id)?.name ?? "desconhecido");
+  const source = withMentionLinks(content, (type, id) => {
+    const entry = directory.get(type, id);
+    if (!entry) return "desconhecido";
+    return entry.removed ? `${entry.name} (excluído)` : entry.name;
+  });
 
   return (
     <div className="chat-markdown">
@@ -46,7 +50,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({ content }: { content: s
                 <span
                   className={cn(
                     "rounded px-0.5 font-medium",
-                    isMe ? "bg-primary text-primary-foreground" : "bg-primary/15 text-primary"
+                    isMe
+                      ? "bg-primary text-primary-foreground"
+                      : entry?.removed
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-primary/15 text-primary"
                   )}
                   style={entry?.color ? { backgroundColor: `${entry.color}33`, color: entry.color } : undefined}
                 >

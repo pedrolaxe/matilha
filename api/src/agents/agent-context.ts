@@ -16,6 +16,8 @@ export const AGENT_LIMITS = {
 export interface Directory {
   users: Map<string, { name: string; role?: string }>;
   agents: Map<string, { name: string; slug: string; description: string | null; isActive: boolean }>;
+  /** Quem saiu da empresa: só para o histórico mostrar o nome; não pode ser marcado. */
+  former?: Map<string, { name: string }>;
 }
 
 export interface HistoryMessage {
@@ -39,22 +41,30 @@ export interface PromptInput {
 
 const TOKEN_RE = /<@(user|agent):([0-9a-f-]{36})>/g;
 
-/** `<@user:id>` → `@Nome`, `<@agent:id>` → `@slug`: o modelo lê nomes, não ids. */
+/**
+ * `<@user:id>` → `@Nome`, `<@agent:id>` → `@slug`: o modelo lê nomes, não ids.
+ * Quem não está mais na empresa vira texto sem @ (um id solto o modelo copiaria nas respostas).
+ */
 export function renderMentions(content: string, dir: Directory) {
-  return content.replace(TOKEN_RE, (raw, type: string, id: string) => {
+  return content.replace(TOKEN_RE, (_raw, type: string, id: string) => {
     if (type === 'agent') {
       const agent = dir.agents.get(id);
-      return agent ? `@${agent.slug}` : raw;
+      return agent ? `@${agent.slug}` : 'agente removido';
     }
     const user = dir.users.get(id);
-    return user ? `@${user.name}` : raw;
+    return user ? `@${user.name}` : formerName(id, dir);
   });
+}
+
+function formerName(id: string, dir: Directory) {
+  const former = dir.former?.get(id);
+  return former ? `${former.name} (saiu da empresa)` : 'pessoa que saiu da empresa';
 }
 
 /**
  * O caminho de volta: no texto do modelo, `@slug` de agente e `@Nome Completo`
  * de pessoa viram tokens, para o front desenhar o chip e o gatilho funcionar.
- * Ignora o que estiver dentro de blocos de código.
+ * Token que o modelo copiou cru vira nome antes. Ignora o que estiver dentro de blocos de código.
  */
 export function linkMentions(text: string, dir: Directory): { content: string; mentions: Mention[] } {
   const targets: { label: string; token: string; mention: Mention }[] = [];
@@ -67,9 +77,10 @@ export function linkMentions(text: string, dir: Directory): { content: string; m
   const mentions = new Map<string, Mention>();
   const content = splitCode(text)
     .map(({ code, part }) => {
-      if (code || targets.length === 0) return part;
+      if (code) return part;
+      if (targets.length === 0) return renderMentions(part, dir);
       const pattern = new RegExp(`(^|[^\\w@])@(${targets.map((t) => escapeRe(t.label)).join('|')})(?![\\w-])`, 'giu');
-      return part.replace(pattern, (_m, lead: string, label: string) => {
+      return renderMentions(part, dir).replace(pattern, (_m, lead: string, label: string) => {
         const target = targets.find((t) => t.label.toLowerCase() === label.toLowerCase())!;
         mentions.set(target.token, target.mention);
         return `${lead}${target.token}`;
@@ -100,7 +111,7 @@ ${input.companyContext.trim()}
     '---',
     `Você é ${agent.name} (@${agent.slug}), um agente de IA no Agent Central da empresa ${input.tenantName}.`,
     `Esta conversa acontece ${input.where}.`,
-    people && `Pessoas da equipe: ${people}. Para chamar alguém, escreva @Nome Completo.`,
+    people && `Pessoas da equipe: ${people}. Para chamar alguém, escreva @Nome Completo. Só chame quem está nesta lista; quem saiu da empresa não deve ser chamado.`,
     agent.canMentionAgents && others.length
       ? `Outros agentes, que você aciona escrevendo @slug na resposta (só quando precisar deles de verdade):\n${others.join('\n')}`
       : 'Não chame outros agentes.',
@@ -132,7 +143,7 @@ function authorLabel(m: HistoryMessage, dir: Directory) {
   }
   if (m.userId) {
     const u = dir.users.get(m.userId);
-    return u ? (u.role ? `${u.name} (${u.role})` : u.name) : 'Pessoa';
+    return u ? (u.role ? `${u.name} (${u.role})` : u.name) : formerName(m.userId, dir);
   }
   return 'Sistema';
 }
