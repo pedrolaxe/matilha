@@ -296,12 +296,12 @@ function ChannelGroups() {
                   <SidebarMenuButton
                     render={<Link href={href} />}
                     isActive={active}
-                    className={cn(channel.unread > 0 && !active && "font-semibold text-sidebar-accent-foreground")}
+                    className={cn(channel.unread > 0 && !active && "pr-9 font-semibold text-sidebar-accent-foreground")}
                   >
                     {channel.kind === "PRIVATE" ? <LockIcon /> : <HashIcon />}
                     <span>{channel.name}</span>
                   </SidebarMenuButton>
-                  {channel.mentions > 0 && !active && <SidebarMenuBadge>{channel.mentions}</SidebarMenuBadge>}
+                  {!active && <UnreadBadge count={channel.unread} highlight={channel.mentions > 0} />}
                 </SidebarMenuItem>
               );
             })}
@@ -363,7 +363,7 @@ function AgentGroup() {
                   )}
                 </div>
               </SidebarMenuButton>
-              {count > 0 && <SidebarMenuBadge className="top-3">{count}</SidebarMenuBadge>}
+              <UnreadBadge count={count} highlight className="top-3" />
             </SidebarMenuItem>
           );
         })}
@@ -444,7 +444,7 @@ function DirectMessagesGroup() {
                     </span>
                   )}
                 </SidebarMenuButton>
-                {dm.unread > 0 && !active && <SidebarMenuBadge className="group-hover/menu-item:hidden">{dm.unread}</SidebarMenuBadge>}
+                {!active && <UnreadBadge count={dm.unread} highlight className="group-hover/menu-item:hidden" />}
                 <DmMenu dmId={dm.id} title={title} />
               </SidebarMenuItem>
             );
@@ -453,6 +453,28 @@ function DirectMessagesGroup() {
       )}
       <NewMessageDialog open={composing} onOpenChange={setComposing} />
     </CollapsibleGroup>
+  );
+}
+
+/**
+ * Quantas mensagens não lidas, à direita do nome. Em destaque quando é para mim
+ * (conversa direta ou menção); só o número, discreto, quando é movimento do canal.
+ */
+function UnreadBadge({ count, highlight, className }: { count: number; highlight?: boolean; className?: string }) {
+  if (count <= 0) return null;
+  return (
+    <SidebarMenuBadge
+      aria-label={`${count} ${count === 1 ? "mensagem não lida" : "mensagens não lidas"}`}
+      className={cn(
+        "rounded-full px-1.5",
+        highlight
+          ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground! peer-hover/menu-button:text-sidebar-primary-foreground"
+          : "bg-sidebar-accent text-sidebar-accent-foreground",
+        className
+      )}
+    >
+      {count > 99 ? "99+" : count}
+    </SidebarMenuBadge>
   );
 }
 
