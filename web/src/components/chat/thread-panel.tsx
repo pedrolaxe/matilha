@@ -17,7 +17,7 @@ import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-con
 import { chatKeys, upsertMessage } from "@/lib/chat-cache";
 import type { ChatMessage, ThreadData } from "@/lib/types";
 import { ChatComposer } from "./chat-composer";
-import { isContinuation } from "./message-list";
+import { FollowOwnMessage, isContinuation } from "./message-list";
 import { MessageItem } from "./message-item";
 import { TypingIndicator } from "./typing-indicator";
 
@@ -76,6 +76,7 @@ export function ThreadPanel({
           <MessageScroller className="min-h-0 flex-1">
             <MessageScrollerViewport aria-label="Respostas da thread">
               <MessageScrollerContent className="gap-0 pt-4 pb-2">
+                <FollowOwnMessage last={thread.data.replies.at(-1)} />
                 <MessageScrollerItem messageId={thread.data.parent.id}>
                   <MessageItem message={thread.data.parent} inThread />
                 </MessageScrollerItem>

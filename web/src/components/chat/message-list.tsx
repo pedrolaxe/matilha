@@ -112,6 +112,7 @@ function Messages({
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport preserveScrollOnPrepend aria-label="Mensagens">
           <MessageScrollerContent className="gap-0 pt-4 pb-2">
+            <FollowOwnMessage last={messages.at(-1)} />
             <JumpTo messageId={highlight} loaded={messages.some((m) => m.id === highlight)} />
             <LoadOlder
               hasMore={query.hasNextPage}
@@ -154,6 +155,26 @@ function Messages({
       </MessageScroller>
     </MessageScrollerProvider>
   );
+}
+
+/**
+ * Mensagem nova minha no fim da lista: rola até ela, mesmo que eu estivesse lendo
+ * mais acima. Daí em diante o autoScroll segue o fim (a resposta do agente, por exemplo).
+ */
+export function FollowOwnMessage({ last }: { last: ChatMessage | undefined }) {
+  const { me } = useWorkspace();
+  const { scrollToEnd } = useMessageScroller();
+  const seen = useRef(last?.id);
+
+  useEffect(() => {
+    if (!last || last.id === seen.current) return;
+    seen.current = last.id;
+    if (last.user?.id !== me.user.id) return;
+    const frame = requestAnimationFrame(() => scrollToEnd({ behavior: "smooth" }));
+    return () => cancelAnimationFrame(frame);
+  }, [last, me.user.id, scrollToEnd]);
+
+  return null;
 }
 
 /** Quantas apagadas seguidas, no mesmo dia, começam na posição `start`. */
