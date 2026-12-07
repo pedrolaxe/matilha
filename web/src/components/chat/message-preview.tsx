@@ -23,7 +23,7 @@ export function MessagePreview({ message, footer }: { message: MessageWithChanne
     <Item variant="outline" render={<Link href={href} />}>
       <ItemMedia>
         {message.agent ? (
-          <AgentAvatar name={message.agent.name} color={message.agent.color} />
+          <AgentAvatar name={message.agent.name} color={message.agent.color} icon={message.agent.icon} />
         ) : (
           <UserAvatar name={author} avatarUrl={message.user?.avatarUrl} />
         )}

@@ -83,7 +83,7 @@ export function AgentView() {
         <PageHeader
           title={<span style={{ color: agent.color }}>{agent.name}</span>}
           description={agent.description}
-          icon={<AgentAvatar name={agent.name} color={agent.color} size="sm" />}
+          icon={<AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} size="sm" />}
           actions={
             <>
               <Badge variant="outline" className="max-lg:hidden">
@@ -113,7 +113,7 @@ export function AgentView() {
         <Empty className="flex-1 justify-end">
           <EmptyHeader>
             <EmptyMedia>
-              <AgentAvatar name={agent.name} color={agent.color} size="lg" />
+              <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} size="lg" />
             </EmptyMedia>
             <EmptyTitle>Converse com {agent.name}</EmptyTitle>
             <EmptyDescription>

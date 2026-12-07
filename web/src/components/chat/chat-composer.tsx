@@ -164,7 +164,7 @@ export function ChatComposer({
               )}
             >
               {entry.type === "agent" ? (
-                <AgentAvatar name={entry.name} color={entry.color ?? "#888"} size="sm" />
+                <AgentAvatar name={entry.name} color={entry.color ?? "#888"} icon={entry.icon} size="sm" />
               ) : (
                 <UserAvatar name={entry.name} avatarUrl={entry.avatarUrl} size="sm" />
               )}

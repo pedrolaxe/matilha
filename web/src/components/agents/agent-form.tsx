@@ -14,7 +14,8 @@ import { Message, MessageAvatar, MessageContent, MessageHeader } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AgentAvatar } from "@/components/avatars";
+import { AgentAvatar, initials } from "@/components/avatars";
+import { AGENT_ICONS, AgentIconGlyph, type AgentIconKey } from "@/components/agent-icons";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent, AgentDetail, Integration } from "@/lib/types";
 import type { AgentTemplate } from "./agent-templates";
@@ -51,6 +52,7 @@ type FormState = {
   slug: string;
   description: string;
   color: string;
+  icon: AgentIconKey | null;
   systemPrompt: string;
   model: string;
   temperature: string;
@@ -81,6 +83,7 @@ export function AgentForm({
     slug: agent?.slug ?? toSlug(template?.name ?? ""),
     description: agent?.description ?? template?.description ?? "",
     color: agent?.color ?? template?.color ?? AGENT_COLORS[4],
+    icon: (agent?.icon as AgentIconKey | null | undefined) ?? null,
     systemPrompt: agent?.systemPrompt ?? template?.systemPrompt ?? "",
     model: agent?.model ?? defaultModel,
     temperature: String(agent?.temperature ?? template?.temperature ?? 0.7),
@@ -100,6 +103,7 @@ export function AgentForm({
         slug: form.slug.trim() || undefined,
         description: form.description.trim() || null,
         color: form.color,
+        icon: form.icon,
         systemPrompt: form.systemPrompt.trim(),
         model: form.model.trim(),
         temperature: Number(form.temperature),
@@ -210,6 +214,28 @@ export function AgentForm({
                 />
               </div>
               <FieldDescription>É pela cor que a equipe reconhece o agente nas conversas.</FieldDescription>
+            </Field>
+
+            <Field>
+              <FieldLabel>Ícone</FieldLabel>
+              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Ícone do agente">
+                {([null, ...Object.keys(AGENT_ICONS)] as (AgentIconKey | null)[]).map((key) => (
+                  <button
+                    key={key ?? "iniciais"}
+                    type="button"
+                    role="radio"
+                    aria-checked={form.icon === key}
+                    aria-label={key ? AGENT_ICONS[key].label : "Iniciais do nome"}
+                    title={key ? AGENT_ICONS[key].label : "Iniciais do nome"}
+                    className="flex size-9 items-center justify-center rounded-md p-1 text-xs font-semibold text-white ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground"
+                    style={{ backgroundColor: previewColor }}
+                    onClick={() => set("icon", key)}
+                  >
+                    {key ? <AgentIconGlyph icon={key} className="size-full text-black/55" /> : initials(form.name || "Agente")}
+                  </button>
+                ))}
+              </div>
+              <FieldDescription>O ícone fica na cor do agente. Sem ícone, aparecem as iniciais do nome.</FieldDescription>
             </Field>
 
             <FieldSeparator />
@@ -330,7 +356,7 @@ export function AgentForm({
           <CardContent>
             <Message className="py-1">
               <MessageAvatar className="self-start bg-transparent">
-                <AgentAvatar name={form.name || "Agente"} color={previewColor} />
+                <AgentAvatar name={form.name || "Agente"} color={previewColor} icon={form.icon} />
               </MessageAvatar>
               <MessageContent className="gap-1">
                 <MessageHeader className="gap-2 px-0 text-sm">

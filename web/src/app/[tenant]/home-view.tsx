@@ -58,7 +58,7 @@ export function HomeView() {
                 href={`/${slug}/agentes/${agent.slug}`}
                 className="flex items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-accent"
               >
-                <AgentAvatar name={agent.name} color={agent.color} />
+                <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} />
                 <div className="grid min-w-0 leading-tight">
                   <span className="truncate font-medium">{agent.name}</span>
                   <span className="truncate text-sm text-muted-foreground">{agent.description}</span>

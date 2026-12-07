@@ -143,6 +143,8 @@ model Agent {
   slug             String
   description      String?
   color            String // hex, ex.: #22c55e
+  /// Ícone em pixel art (chave da lista do front, ex.: fantasma); null = iniciais.
+  icon             String?
   avatarUrl        String?
   systemPrompt     String
   model            String // id do modelo no OpenRouter

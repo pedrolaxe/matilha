@@ -12,6 +12,7 @@ export interface DirectoryEntry {
   hint: string | null;
   avatarUrl: string | null;
   color: string | null;
+  icon?: string | null;
   /** Saiu da empresa: tem nome nas mensagens antigas, mas fica fora do autocomplete. */
   removed?: boolean;
 }
@@ -39,6 +40,7 @@ export function useDirectory() {
         hint: a.description,
         avatarUrl: a.avatarUrl,
         color: a.color,
+        icon: a.icon,
       })),
     ];
     const removed: DirectoryEntry[] = (former.data ?? []).map((u) => ({

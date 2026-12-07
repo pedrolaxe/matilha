@@ -3,7 +3,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 /** Campos que toda leitura de mensagem traz (lista, thread, socket). */
 export const messageInclude = {
   user: { select: { id: true, name: true, avatarUrl: true } },
-  agent: { select: { id: true, name: true, slug: true, color: true, avatarUrl: true } },
+  agent: { select: { id: true, name: true, slug: true, color: true, icon: true, avatarUrl: true } },
   reactions: { select: { emoji: true, userId: true }, orderBy: { createdAt: 'asc' } },
   approvals: {
     select: {
