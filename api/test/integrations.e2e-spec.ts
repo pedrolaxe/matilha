@@ -96,7 +96,20 @@ function fakeJira(calls: JiraCall[]) {
         const found = one[1] === 'SECRET-1' || one[1] === 'NOW-7' ? outside : issues.find((i) => i.key === one[1]);
         return found ? send(200, found) : send(404, { errorMessages: ['Issue does not exist'] });
       }
+      if (url.pathname === '/rest/api/3/user/assignable/search') {
+        const people = [
+          { accountId: 'acc-pedro', displayName: 'Pedro Laxe', emailAddress: 'pedro@empresa.com' },
+          { accountId: 'acc-pedro-c', displayName: 'Pedro Couto', emailAddress: 'couto@empresa.com' },
+          { accountId: 'acc-luiz', displayName: 'Luiz Carlos', emailAddress: 'luiz@empresa.com' },
+        ];
+        const q = (url.searchParams.get('query') ?? '').toLowerCase();
+        return send(200, people.filter((p) => p.displayName.toLowerCase().includes(q) || p.emailAddress.includes(q)));
+      }
       if (url.pathname === '/rest/api/3/issue' && req.method === 'POST') return send(201, { id: '99', key: 'NOW-99' });
+      if (req.method === 'PUT' && /^\/rest\/api\/3\/issue\/NOW-\d+$/.test(url.pathname)) {
+        res.writeHead(204);
+        return res.end();
+      }
       send(404, { errorMessages: ['rota falsa não existe'] });
     });
   });
@@ -347,7 +360,7 @@ describe('Integrações e tarefas (e2e)', () => {
     channels.push(channel.body.id);
     rounds = [
       { tools: [{ name: 'jira_search', args: { query: 'login' } }] },
-      { tools: [{ name: 'jira_create_issue', args: { projectKey: 'NOW', summary: 'Critérios do SSO', description: 'Dado...\n\nQuando...' } }] },
+      { tools: [{ name: 'jira_create_issue', args: { projectKey: 'NOW', summary: 'Critérios do SSO', description: 'Dado...\n\nQuando...', assignee: 'luiz carlos' } }] },
       { text: 'Achei a NOW-1 e preparei a nova issue; falta aprovar.' },
     ];
     const created = jiraCalls.length;
@@ -362,10 +375,11 @@ describe('Integrações e tarefas (e2e)', () => {
     expect(message.approvals).toHaveLength(1);
     expect(message.approvals[0]).toMatchObject({ status: 'PENDING', summary: 'Criar Task em NOW: “Critérios do SSO”', requestedForId: ids.ana });
     expect(message.approvals[0].preview).toContain('Dado...'); // a descrição inteira aparece antes de aprovar
+    expect(message.approvals[0].preview).toContain('Responsável: luiz carlos');
 
     // As ferramentas foram oferecidas e o resultado da busca voltou para o modelo.
     const second = llm.calls.at(-2)!;
-    expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['memory_save', 'memory_forget', 'jira_search', 'jira_get_issue', 'jira_create_issue', 'jira_add_comment']);
+    expect(llm.calls.at(-3)!.tools?.map((t) => t.function.name)).toEqual(['memory_save', 'memory_forget', 'jira_search', 'jira_get_issue', 'jira_create_issue', 'jira_update_issue', 'jira_add_comment']);
     const toolResult = second.messages.find((m) => m.role === 'tool')!;
     expect(toolResult.content).toContain('NOW-1');
     expect(jiraCalls.slice(created).some((c) => c.method === 'POST')).toBe(false); // nada criado ainda
@@ -374,11 +388,50 @@ describe('Integrações e tarefas (e2e)', () => {
     const dto = await as('ana').post(`/approvals/${id}/approve`).expect(200);
     expect(dto.body.approvals[0]).toMatchObject({ status: 'APPROVED', result: { key: 'NOW-99', url: `${jiraUrl}/browse/NOW-99` } });
     const post = jiraCalls.find((c) => c.method === 'POST' && c.path === '/rest/api/3/issue')!;
-    expect(post.body).toMatchObject({ fields: { project: { key: 'NOW' }, summary: 'Critérios do SSO', issuetype: { name: 'Task' } } });
+    expect(post.body).toMatchObject({
+      fields: { project: { key: 'NOW' }, summary: 'Critérios do SSO', issuetype: { name: 'Task' }, assignee: { accountId: 'acc-luiz' } },
+    });
+    expect(dto.body.approvals[0].result).toMatchObject({ assignee: 'Luiz Carlos' });
 
     // Segundo clique não cria de novo.
     await as('pedro').post(`/approvals/${id}/approve`).expect(200);
     expect(jiraCalls.filter((c) => c.method === 'POST' && c.path === '/rest/api/3/issue')).toHaveLength(1);
+  });
+
+  it('criar exige descrição; editar muda título, descrição e responsável', async () => {
+    const tools = app.get(JiraPlugin).tools;
+    const tool = (name: string) => tools.find((t) => t.name === name)!;
+    const cfg = { siteUrl: jiraUrl, email: 'pedro@empresa.com', apiToken: TOKEN, projectKeys: 'NOW' };
+
+    expect(() => tool('jira_create_issue').preview!(cfg, { projectKey: 'NOW', summary: 'Sem texto' })).toThrow('Falta a descrição');
+    // Duas pessoas parecidas: não chuta; nada é criado.
+    const posts = () => jiraCalls.filter((c) => c.method === 'POST' && c.path === '/rest/api/3/issue').length;
+    const before = posts();
+    await expect(tool('jira_create_issue').run(cfg, { projectKey: 'NOW', summary: 'x', description: 'y', assignee: 'Pedro' })).rejects.toThrow(
+      'Mais de uma pessoa',
+    );
+    await expect(tool('jira_create_issue').run(cfg, { projectKey: 'NOW', summary: 'x', description: 'y', assignee: 'Fulano' })).rejects.toThrow('Não achei');
+    expect(posts()).toBe(before);
+
+    const update = tool('jira_update_issue');
+    expect(() => update.preview!(cfg, { key: 'NOW-1' })).toThrow('Nada para mudar');
+    expect(() => update.preview!(cfg, { key: 'SECRET-1', summary: 'x' })).toThrow('não está liberado');
+    expect(update.preview!(cfg, { key: 'NOW-1', description: 'O que fazer:\n- a', assignee: 'Pedro Laxe' })).toBe(
+      'Issue: NOW-1\nResponsável novo: Pedro Laxe\n\nDescrição nova (substitui a atual):\nO que fazer:\n- a',
+    );
+    expect(update.describe!({ key: 'now-1', description: 'x', assignee: 'y' })).toBe('Editar NOW-1: descrição, responsável');
+
+    const result = await update.run(cfg, { key: 'NOW-1', description: 'O que fazer', assignee: 'pedro@empresa.com' });
+    expect(result).toMatchObject({ key: 'NOW-1', changed: ['description', 'assignee'], assignee: 'Pedro Laxe' });
+    const put = jiraCalls.findLast((c) => c.method === 'PUT')!;
+    expect(put.path).toBe('/rest/api/3/issue/NOW-1');
+    expect(put.body).toEqual({
+      fields: {
+        description: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'O que fazer' }] }] },
+        assignee: { accountId: 'acc-pedro' },
+      },
+    });
+    await expect(update.run(cfg, { key: 'NOW-7', summary: 'x' })).rejects.toThrow('fora dos projetos'); // movida para outro projeto
   });
 
   it('só quem chamou o agente ou um admin aprova; recusar não executa', async () => {

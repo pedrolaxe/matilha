@@ -24,6 +24,16 @@ function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : fallback;
 }
 
+/** Para comparar nomes: minúsculas e sem acento. */
+function plain(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+const ASSIGNEE_ARG = {
+  type: 'string',
+  description: 'Responsável: nome completo ou e-mail de quem pode receber issues no projeto (ex.: Pedro Laxe). Vazio = o padrão do projeto.',
+} as const;
+
 function buildSchema(production: boolean) {
   return z.object({
     siteUrl: z
@@ -166,24 +176,33 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
         properties: {
           projectKey: { type: 'string', description: 'Chave do projeto, ex.: NOW' },
           summary: { type: 'string', description: 'Título da issue' },
-          description: { type: 'string', description: 'Descrição em texto (critérios de aceite, contexto)' },
+          description: { type: 'string', description: 'Descrição em texto (o que fazer, contexto, critérios de aceite). Obrigatória.' },
           issueType: { type: 'string', description: 'Tipo: Task, Story, Bug… (padrão Task)' },
+          assignee: ASSIGNEE_ARG,
         },
-        required: ['projectKey', 'summary'],
+        required: ['projectKey', 'summary', 'description'],
       },
       describe: (args) => `Criar ${str(args.issueType) || 'Task'} em ${str(args.projectKey)}: “${str(args.summary)}”`,
       preview: (cfg, args) => {
         this.requireProject(cfg, str(args.projectKey));
+        if (!str(args.summary).trim()) throw new IntegrationError('Falta o título da issue.');
+        if (!str(args.description).trim()) {
+          throw new IntegrationError('Falta a descrição: escreva o que precisa ser feito antes de pedir para criar.');
+        }
         return [
           `Projeto: ${str(args.projectKey).toUpperCase()}`,
           `Tipo: ${str(args.issueType) || 'Task'}`,
           `Título: ${str(args.summary).slice(0, 250)}`,
+          `Responsável: ${str(args.assignee).trim() || 'o padrão do projeto'}`,
           '',
-          str(args.description) || '(sem descrição)',
+          str(args.description),
         ].join('\n');
       },
       run: async (cfg, args) => {
         this.requireProject(cfg, str(args.projectKey));
+        const project = str(args.projectKey).toUpperCase();
+        // Procura o responsável antes de criar: se não achar, nada é criado.
+        const assignee = str(args.assignee).trim() ? await this.assignable(cfg, project, str(args.assignee)) : null;
         const created = await this.request<{ key: string }>(cfg, '/rest/api/3/issue', {
           method: 'POST',
           body: JSON.stringify({
@@ -192,10 +211,73 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
               summary: str(args.summary).slice(0, 250),
               issuetype: { name: str(args.issueType) || 'Task' },
               ...(str(args.description) ? { description: textToAdf(str(args.description)) } : {}),
+              ...(assignee && { assignee: { accountId: assignee.accountId } }),
             },
           }),
         });
-        return { key: created.key, url: this.browseUrl(cfg, created.key) };
+        return { key: created.key, url: this.browseUrl(cfg, created.key), ...(assignee && { assignee: assignee.displayName }) };
+      },
+    },
+    {
+      name: 'jira_update_issue',
+      description:
+        'Muda título, descrição ou responsável de uma issue que já existe. A descrição nova substitui a antiga inteira. Uma pessoa precisa aprovar no chat antes.',
+      requiresApproval: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: 'Chave da issue, ex.: NOW-123' },
+          summary: { type: 'string', description: 'Título novo (vazio = não muda)' },
+          description: { type: 'string', description: 'Descrição nova, completa (vazio = não muda)' },
+          assignee: { ...ASSIGNEE_ARG, description: 'Responsável novo: nome completo ou e-mail (vazio = não muda)' },
+        },
+        required: ['key'],
+      },
+      describe: (args) => {
+        const what = [str(args.summary).trim() && 'título', str(args.description).trim() && 'descrição', str(args.assignee).trim() && 'responsável'];
+        return `Editar ${str(args.key).toUpperCase()}: ${what.filter(Boolean).join(', ')}`;
+      },
+      preview: (cfg, args) => {
+        const key = str(args.key).toUpperCase();
+        if (!ISSUE_KEY.test(key)) throw new IntegrationError('Chave de issue inválida');
+        this.requireProject(cfg, key);
+        const summary = str(args.summary).trim();
+        const description = str(args.description).trim();
+        const assignee = str(args.assignee).trim();
+        if (!summary && !description && !assignee) throw new IntegrationError('Nada para mudar: mande título, descrição ou responsável.');
+        return [
+          `Issue: ${key}`,
+          summary && `Título novo: ${summary.slice(0, 250)}`,
+          assignee && `Responsável novo: ${assignee}`,
+          description && `\nDescrição nova (substitui a atual):\n${description}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+      },
+      run: async (cfg, args) => {
+        const key = str(args.key).toUpperCase();
+        if (!ISSUE_KEY.test(key)) throw new IntegrationError('Chave de issue inválida');
+        // Lê antes: confere o escopo com a chave atual (issue movida de projeto responde pela chave antiga).
+        const task = await this.tasks.get(cfg, key);
+        if (!task?.key) throw new IntegrationError(`${key} não existe ou está fora dos projetos liberados.`);
+        const current = task.key;
+        const summary = str(args.summary).trim();
+        const description = str(args.description).trim();
+        const assignee = str(args.assignee).trim() ? await this.assignable(cfg, current.split('-')[0], str(args.assignee)) : null;
+        const fields = {
+          ...(summary && { summary: summary.slice(0, 250) }),
+          ...(description && { description: textToAdf(description) }),
+          ...(assignee && { assignee: { accountId: assignee.accountId } }),
+        };
+        if (!Object.keys(fields).length) throw new IntegrationError('Nada para mudar: mande título, descrição ou responsável.');
+        await this.request(cfg, `/rest/api/3/issue/${current}`, { method: 'PUT', body: JSON.stringify({ fields }) });
+        await this.forget(cfg, `issue:${key}`, `issue:${current}`);
+        return {
+          key: current,
+          url: this.browseUrl(cfg, current),
+          changed: Object.keys(fields),
+          ...(assignee && { assignee: assignee.displayName }),
+        };
       },
     },
     {
@@ -336,6 +418,33 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
       const match = users.find((u) => u.emailAddress?.toLowerCase() === email.toLowerCase()) ?? (users.length === 1 ? users[0] : undefined);
       return match?.accountId ?? null;
     });
+  }
+
+  /**
+   * Quem pode receber issues no projeto, pelo e-mail ou nome. Só aceita uma pessoa:
+   * com mais de uma parecida, pede o nome completo em vez de chutar.
+   */
+  private async assignable(cfg: JiraConfig, project: string, who: string) {
+    const wanted = plain(who);
+    const users = await this.request<{ accountId: string; displayName: string; emailAddress?: string; active?: boolean }[]>(
+      cfg,
+      `/rest/api/3/user/assignable/search?${new URLSearchParams({ project, query: who.trim(), maxResults: '20' })}`,
+    );
+    const active = users.filter((u) => u.active !== false);
+    const exact = active.filter((u) => plain(u.emailAddress ?? '') === wanted || plain(u.displayName) === wanted);
+    const found = exact.length === 1 ? exact : active.length === 1 ? active : exact.length ? exact : active;
+    if (found.length === 1) return found[0];
+    if (!found.length) {
+      throw new IntegrationError(`Não achei "${who}" entre quem pode receber issues em ${project}. Confira o nome ou use o e-mail.`);
+    }
+    const names = found.slice(0, 5).map((u) => u.displayName).join(', ');
+    throw new IntegrationError(`Mais de uma pessoa parece com "${who}" em ${project} (${names}). Use o nome completo ou o e-mail.`);
+  }
+
+  private async forget(cfg: JiraConfig, ...keys: string[]) {
+    const account = this.accountKey(cfg);
+    const redisKeys = keys.map((key) => `${this.redisPrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`);
+    await this.redis.client.del(...redisKeys);
   }
 
   private toTask(cfg: JiraConfig, issue: JiraIssue, withDescription: boolean): TaskDto {
