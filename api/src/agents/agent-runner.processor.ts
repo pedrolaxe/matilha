@@ -12,6 +12,22 @@ import { activityLabel, AgentToolsService } from './agent-tools.service.js';
 import { AGENT_QUEUE, AgentTriggersService, type AgentJob } from './agent-triggers.service.js';
 
 const DELTA_EVERY_MS = 100;
+
+const approvalSelect = { summary: true, status: true, result: true, error: true } as const;
+const APPROVAL_LABEL = { PENDING: 'esperando aprovação', APPROVED: 'aprovada', REJECTED: 'recusada', FAILED: 'falhou' } as const;
+
+/** O que aconteceu com as ações da mensagem, para quem lê o histórico (ex.: a chave da issue criada). */
+export function withApprovals(
+  content: string,
+  approvals: { summary: string; status: keyof typeof APPROVAL_LABEL; result: unknown; error: string | null }[],
+) {
+  if (!approvals.length) return content;
+  const lines = approvals.map((a) => {
+    const outcome = a.error ? ` (erro: ${a.error.slice(0, 200)})` : a.result ? ` → ${JSON.stringify(a.result).slice(0, 300)}` : '';
+    return `[Ação ${APPROVAL_LABEL[a.status]}: ${a.summary}${outcome}]`;
+  });
+  return `${content}\n\n${lines.join('\n')}`.trim();
+}
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
 const MAX_TOOL_ROUNDS = 6;
@@ -294,7 +310,9 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const dto = await this.messages.finish(handle, linked.content, 'DONE', mentions);
     await finishRun({ status: 'DONE', ...usageData });
 
-    if (run.agent.canMentionAgents) {
+    // Com ação esperando aprovação, os agentes chamados só entram depois que ela der certo
+    // (AgentToolsService.decide), e já veem o resultado (ex.: a chave da tarefa criada).
+    if (run.agent.canMentionAgents && !approvals) {
       await this.triggers.fromAgent(run, { id: channel.id, kind: channel.kind }, dto);
     }
   }
@@ -347,7 +365,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     };
     const rows = await this.prisma.message.findMany({
       where,
-      select: { authorType: true, userId: true, agentId: true, content: true },
+      select: { authorType: true, userId: true, agentId: true, content: true, approvals: { select: approvalSelect } },
       orderBy: { createdAt: 'desc' },
       take: AGENT_LIMITS.historyMessages,
     });
@@ -355,11 +373,11 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     if (trigger.parentId) {
       const parent = await this.prisma.message.findUnique({
         where: { id: trigger.parentId },
-        select: { authorType: true, userId: true, agentId: true, content: true, deletedAt: true },
+        select: { authorType: true, userId: true, agentId: true, content: true, deletedAt: true, approvals: { select: approvalSelect } },
       });
       if (parent && !parent.deletedAt) rows.unshift(parent);
     }
-    return rows;
+    return rows.map(({ approvals, ...m }) => ({ ...m, content: withApprovals(m.content, approvals) }));
   }
 
   private async directory(tenantId: string): Promise<Directory> {

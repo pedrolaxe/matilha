@@ -199,6 +199,7 @@ describe('Integrações e tarefas (e2e)', () => {
     // Uma chave qualquer: o LLM é falso, mas o runner exige chave configurada.
     await as('pedro').put('/agents/settings', { apiKey: 'sk-or-e2e-0000000000' }).expect(200);
     ids.po = (await prisma.agent.findFirstOrThrow({ where: { tenantId: tenant.id, slug: 'po-ia' } })).id;
+    ids.qa = (await prisma.agent.findFirstOrThrow({ where: { tenantId: tenant.id, slug: 'qa-ia' } })).id;
   });
 
   afterAll(async () => {
@@ -361,7 +362,7 @@ describe('Integrações e tarefas (e2e)', () => {
     rounds = [
       { tools: [{ name: 'jira_search', args: { query: 'login' } }] },
       { tools: [{ name: 'jira_create_issue', args: { projectKey: 'NOW', summary: 'Critérios do SSO', description: 'Dado...\n\nQuando...', assignee: 'luiz carlos' } }] },
-      { text: 'Achei a NOW-1 e preparei a nova issue; falta aprovar.' },
+      { text: 'Achei a NOW-1 e preparei a nova issue; falta aprovar. @qa-ia, escreva os casos de teste.' },
     ];
     const created = jiraCalls.length;
     await as('ana')
@@ -371,7 +372,11 @@ describe('Integrações e tarefas (e2e)', () => {
     const message = await waitFor(() =>
       prisma.message.findFirst({ where: { channelId: channel.body.id, agentId: ids.po, status: 'DONE' }, include: { approvals: true } }),
     );
-    expect(message.content).toBe('Achei a NOW-1 e preparei a nova issue; falta aprovar.');
+    expect(message.content).toBe(`Achei a NOW-1 e preparei a nova issue; falta aprovar. <@agent:${ids.qa}>, escreva os casos de teste.`);
+    // O @qa-ia só entra depois que a issue for criada.
+    const qaRuns = () => prisma.agentRun.findMany({ where: { channelId: channel.body.id, agentId: ids.qa } });
+    await sleep(300);
+    expect(await qaRuns()).toHaveLength(0);
     expect(message.approvals).toHaveLength(1);
     expect(message.approvals[0]).toMatchObject({ status: 'PENDING', summary: 'Criar Task em NOW: “Critérios do SSO”', requestedForId: ids.ana });
     expect(message.approvals[0].preview).toContain('Dado...'); // a descrição inteira aparece antes de aprovar
@@ -392,6 +397,11 @@ describe('Integrações e tarefas (e2e)', () => {
       fields: { project: { key: 'NOW' }, summary: 'Critérios do SSO', issuetype: { name: 'Task' }, assignee: { accountId: 'acc-luiz' } },
     });
     expect(dto.body.approvals[0].result).toMatchObject({ assignee: 'Luiz Carlos' });
+
+    // Aprovada e criada: agora o @qa-ia entra, e o histórico dele já traz a chave da issue.
+    await waitFor(async () => ((await qaRuns()).some((r) => r.status === 'DONE') ? true : null));
+    const qaPrompt = llm.calls.at(-1)!.messages.map((m) => m.content).join('\n');
+    expect(qaPrompt).toContain('[Ação aprovada: Criar Task em NOW: “Critérios do SSO” → {"key":"NOW-99"');
 
     // Segundo clique não cria de novo.
     await as('pedro').post(`/approvals/${id}/approve`).expect(200);
@@ -437,18 +447,21 @@ describe('Integrações e tarefas (e2e)', () => {
   it('só quem chamou o agente ou um admin aprova; recusar não executa', async () => {
     const channel = await as('pedro').post('/channels', { name: `e2e-int2-${Date.now().toString(36)}`, kind: 'PRIVATE', memberIds: [ids.ana] }).expect(201);
     channels.push(channel.body.id);
-    rounds = [{ tools: [{ name: 'jira_add_comment', args: { key: 'NOW-1', body: 'Revisado' } }] }, { text: '' }];
+    rounds = [{ tools: [{ name: 'jira_add_comment', args: { key: 'NOW-1', body: 'Revisado' } }] }, { text: '@qa-ia confere depois' }];
     await as('pedro').post(`/channels/${channel.body.id}/messages`, { content: `<@agent:${ids.po}> comenta na NOW-1` }).expect(201);
     const message = await waitFor(() =>
       prisma.message.findFirst({ where: { channelId: channel.body.id, agentId: ids.po, status: 'DONE' }, include: { approvals: true } }),
     );
-    expect(message.content).toContain('só acontece depois que alguém aprovar');
+    expect(message.content).toBe(`<@agent:${ids.qa}> confere depois`);
     expect(message.approvals[0].preview).toBe('Revisado');
     const id = message.approvals[0].id;
     await as('ana').post(`/approvals/${id}/approve`).expect(403); // Ana não é admin nem chamou o agente
     const dto = await as('pedro').post(`/approvals/${id}/reject`).expect(200);
     expect(dto.body.approvals[0]).toMatchObject({ status: 'REJECTED', decidedById: ids.pedro });
     expect(jiraCalls.some((c) => c.path.endsWith('/comment'))).toBe(false);
+    await sleep(300);
+    // Recusada: a cadeia para aqui, o @qa-ia não é chamado.
+    expect(await prisma.agentRun.count({ where: { channelId: channel.body.id, agentId: ids.qa } })).toBe(0);
   });
 
   it('Harness: o agente prepara o plano, a aprovação mostra o arquivo e só grava depois do "Aprovar"', async () => {

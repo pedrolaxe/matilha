@@ -7,6 +7,7 @@ import { messageInclude, toMessageDto } from '../messages/message.mapper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { ADMIN_ROLES } from '../tenancy/tenant.guard.js';
+import { AgentTriggersService } from './agent-triggers.service.js';
 import type { MemberRole } from '../generated/prisma/enums.js';
 
 const RESULT_MAX_CHARS = 8000;
@@ -47,6 +48,7 @@ export class AgentToolsService {
     private readonly integrations: IntegrationsService,
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly triggers: AgentTriggersService,
   ) {}
 
   /**
@@ -204,7 +206,7 @@ export class AgentToolsService {
       data: { status: approve ? 'APPROVED' : 'REJECTED', decidedById: who.userId, decidedAt: new Date() },
     });
     if (count === 0) return this.emit(approval.messageId);
-    if (!approve) return this.emit(approval.messageId);
+    if (!approve) return this.emit(approval.messageId); // recusada: a cadeia para aqui
 
     const box = await this.toolbox(who.tenantId, [approval.integration]);
     const bound = box.tools.get(approval.tool);
@@ -218,7 +220,34 @@ export class AgentToolsService {
         data: { status: 'FAILED', error: (e as Error).message.slice(0, 500) },
       });
     }
-    return this.emit(approval.messageId);
+    const dto = await this.emit(approval.messageId);
+    await this.releaseMentions(approval.messageId, approval.agentRunId, dto);
+    return dto;
+  }
+
+  /**
+   * O agente pediu uma ação e chamou outros agentes na mesma resposta: eles só
+   * entram quando todas as ações da mensagem deram certo (recusa ou falha param a cadeia).
+   */
+  private async releaseMentions(messageId: string, agentRunId: string, dto: Awaited<ReturnType<AgentToolsService['emit']>>) {
+    const all = await this.prisma.toolApproval.findMany({ where: { messageId }, select: { status: true } });
+    if (!all.every((a) => a.status === 'APPROVED')) return;
+    const run = await this.prisma.agentRun.findUnique({
+      where: { id: agentRunId },
+      select: {
+        tenantId: true,
+        agentId: true,
+        chainId: true,
+        depth: true,
+        triggeredById: true,
+        channelId: true,
+        agent: { select: { canMentionAgents: true } },
+      },
+    });
+    if (!run?.agent.canMentionAgents) return;
+    const channel = await this.prisma.channel.findUnique({ where: { id: run.channelId }, select: { id: true, kind: true, archivedAt: true } });
+    if (!channel || channel.archivedAt) return;
+    await this.triggers.fromAgent(run, channel, dto);
   }
 
   private async emit(messageId: string) {

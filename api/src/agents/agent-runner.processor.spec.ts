@@ -166,6 +166,15 @@ describe('AgentRunnerProcessor', () => {
     expect(triggers.fromAgent).toHaveBeenCalledTimes(1);
   });
 
+  it('pediu ação com aprovação e chamou outro agente: segura a chamada até aprovarem', async () => {
+    toolbox.tools.set('jira_create_issue', { integration: 'jira', integrationName: 'Jira', tool: { requiresApproval: true } } as never);
+    const llm = new ScriptedLlm([[toolCall('jira_create_issue')], [text('Criando a tarefa. @qa-ia, escreva os testes.')]]);
+    await runner(llm).process(job);
+    const mentions = messages.finish.mock.calls[0][3] as unknown[];
+    expect(mentions).toEqual([{ type: 'agent', id: OTHER }]); // o chip aparece
+    expect(triggers.fromAgent).not.toHaveBeenCalled(); // mas só entra depois da aprovação
+  });
+
   it('agente sem permissão de chamar outros não aciona ninguém', async () => {
     agent.canMentionAgents = false;
     const llm = new ScriptedLlm([[text('@qa-ia e @Ana Souza, olhem isso')]]);
