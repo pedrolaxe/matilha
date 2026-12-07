@@ -50,7 +50,11 @@ function fakeSentry(calls: string[]) {
         { id: '13', slug: 'outro', name: 'Outro' },
       ]);
     }
-    if (path === `${ORG}/environments/`) return send(200, [{ name: 'production' }, { name: 'staging' }, { name: 'development' }]);
+    if (path === `${ORG}/environments/`) {
+      // acessible-api aqui só tem development (como o api-procedures de verdade).
+      if (url.searchParams.get('project') === '12') return send(200, [{ name: 'development' }]);
+      return send(200, [{ name: 'production' }, { name: 'staging' }, { name: 'development' }]);
+    }
     if (path === `${ORG}/issues/`) {
       const fresh = url.searchParams.get('query')?.includes('firstSeen:-24h');
       return send(200, fresh ? [issue('900', 'NOW-FRONT-2B', 'Erro novo')] : [issue('901', 'NOW-FRONT-1A3', "TypeError: reading 'id'")], fresh ? 1 : 57);
@@ -150,6 +154,17 @@ describe('Sentry (e2e)', () => {
         environments: [expect.objectContaining({ label: 'producao', env: 'production', openErrors: 57, new24h: 1 })],
       }),
     ]);
+    // Projeto só com development entra no resumo com esse ambiente (antes sumia).
+    const devOnly = (await run('sentry_summary', { project: 'acessible-api' })) as Record<string, unknown>[];
+    expect(devOnly).toEqual([
+      expect.objectContaining({
+        project: 'acessible-api',
+        environments: [expect.objectContaining({ label: 'development', env: 'development', openErrors: 57 })],
+        note: expect.stringContaining('sem produção nem homologação'),
+      }),
+    ]);
+    calls.length = 0;
+    await run('sentry_summary', { project: 'now-front' });
     // Só error/fatal, como o painel da Harness Central.
     expect(calls.filter((c) => c.includes('/issues/?')).every((c) => c.includes('level:[error,fatal]') && c.includes('environment=production'))).toBe(true);
 

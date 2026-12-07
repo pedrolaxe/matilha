@@ -184,7 +184,7 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
     {
       name: 'sentry_summary',
       description:
-        'Resumo dos erros do Sentry por projeto, em produção e homologação: erros em aberto, novos nas últimas 24h e os mais frequentes (só nível error/fatal). Bom para "o que quebrou?".',
+        'Resumo dos erros do Sentry por projeto, em produção e homologação: erros em aberto, novos nas últimas 24h e os mais frequentes (só nível error/fatal). Projeto sem produção nem homologação (ex.: só development) aparece com o ambiente que tiver. Bom para "o que quebrou?".',
       requiresApproval: false,
       parameters: {
         type: 'object',
@@ -201,12 +201,20 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
             try {
               const envs = (await this.api<{ name: string }[]>(cfg, `/environments/?project=${p.id}`)).body.map((e) => e.name);
               const { prd, stg } = classifyEnvs(envs);
-              const wanted = [
+              const wanted: (readonly [string, string])[] = [
                 ...(which !== 'homologacao' && prd ? [['producao', prd] as const] : []),
                 ...(which !== 'producao' && stg ? [['homologacao', stg] as const] : []),
               ];
+              // Sem produção nem homologação (ex.: api-procedures, só development): mostra o que existe, para não sumir do resumo.
+              const fallback = !prd && !stg && envs.length > 0;
+              if (fallback) wanted.push(...envs.slice(0, 2).map((env) => [env, env] as const));
               const environments = await Promise.all(wanted.map(async ([label, env]) => ({ label, env, ...(await this.envSummary(cfg, p.id, env)) })));
-              return { project: p.slug, repo: p.repo, environments, ...(wanted.length ? {} : { note: `Sem ambiente de ${which}: ${envs.join(', ') || 'nenhum'}` }) };
+              const note = fallback
+                ? `Projeto sem produção nem homologação no Sentry; mostrando ${envs.slice(0, 2).join(' e ')}.`
+                : wanted.length
+                  ? null
+                  : `Sem ambiente de ${which}: ${envs.join(', ') || 'nenhum'}`;
+              return { project: p.slug, repo: p.repo, environments, ...(note && { note }) };
             } catch (e) {
               return { project: p.slug, repo: p.repo, error: (e as Error).message };
             }
