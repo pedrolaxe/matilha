@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveIcon, BotIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon } from "lucide-react";
+import { ArchiveIcon, EllipsisIcon, HashIcon, LockIcon, LogOutIcon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +31,7 @@ import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspa
 import { chatKeys } from "@/lib/chat-cache";
 import type { BrowseChannel, ChannelDetail, Sidebar } from "@/lib/types";
 import { ChannelMembersPopover } from "@/components/chat/channel-members-popover";
+import { PixelGlow } from "@/components/chat/pixel-glow";
 
 /** Resolve o canal pelo nome da URL: primeiro nos meus canais, depois nos públicos. */
 function useChannelId(name: string) {
@@ -196,8 +197,8 @@ function ChannelConversation({ channelId }: { channelId: string }) {
       emptyState={
         <Empty className="flex-1 justify-end">
           <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <BotIcon />
+            <EmptyMedia>
+              <PixelGlow />
             </EmptyMedia>
             <EmptyTitle>Diga oi em #{channel.name}</EmptyTitle>
             <EmptyDescription>Mencione um agente com @ e ele entra na conversa.</EmptyDescription>

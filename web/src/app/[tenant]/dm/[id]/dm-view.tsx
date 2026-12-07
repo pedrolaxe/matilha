@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
 import type { ChannelDetail } from "@/lib/types";
+import { PixelGlow } from "@/components/chat/pixel-glow";
 
 /** Conversa direta entre pessoas. */
 export function DmView() {
@@ -83,11 +84,9 @@ export function DmView() {
       emptyState={
         <Empty className="flex-1 justify-end">
           <EmptyHeader>
-            {first && (
-              <EmptyMedia>
-                <UserAvatar name={first.name} avatarUrl={first.avatarUrl} size="lg" />
-              </EmptyMedia>
-            )}
+            <EmptyMedia>
+              <PixelGlow>{first && <UserAvatar name={first.name} avatarUrl={first.avatarUrl} size="lg" />}</PixelGlow>
+            </EmptyMedia>
             <EmptyTitle>Comece a conversa com {title}</EmptyTitle>
             <EmptyDescription>Só quem está nesta conversa vê as mensagens.</EmptyDescription>
           </EmptyHeader>
