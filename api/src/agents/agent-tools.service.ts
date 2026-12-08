@@ -206,7 +206,11 @@ export class AgentToolsService {
       data: { status: approve ? 'APPROVED' : 'REJECTED', decidedById: who.userId, decidedAt: new Date() },
     });
     if (count === 0) return this.emit(approval.messageId);
-    if (!approve) return this.emit(approval.messageId); // recusada: a cadeia para aqui
+    if (!approve) {
+      const dto = await this.emit(approval.messageId);
+      await this.afterDecision(approval.messageId, approval.agentRunId, dto);
+      return dto;
+    }
 
     const box = await this.toolbox(who.tenantId, [approval.integration]);
     const bound = box.tools.get(approval.tool);
@@ -221,17 +225,19 @@ export class AgentToolsService {
       });
     }
     const dto = await this.emit(approval.messageId);
-    await this.releaseMentions(approval.messageId, approval.agentRunId, dto);
+    await this.afterDecision(approval.messageId, approval.agentRunId, dto);
     return dto;
   }
 
   /**
-   * O agente pediu uma ação e chamou outros agentes na mesma resposta: eles só
-   * entram quando todas as ações da mensagem deram certo (recusa ou falha param a cadeia).
+   * Quando todas as ações da mensagem foram decididas:
+   * - se todas deram certo, entram os agentes chamados nela (recusa ou falha param a cadeia);
+   * - se alguma foi aprovada (deu certo ou não), o próprio agente volta para contar o resultado.
+   *   Tudo recusado: a pessoa já disse não, ele não volta.
    */
-  private async releaseMentions(messageId: string, agentRunId: string, dto: Awaited<ReturnType<AgentToolsService['emit']>>) {
+  private async afterDecision(messageId: string, agentRunId: string, dto: Awaited<ReturnType<AgentToolsService['emit']>>) {
     const all = await this.prisma.toolApproval.findMany({ where: { messageId }, select: { status: true } });
-    if (!all.every((a) => a.status === 'APPROVED')) return;
+    if (all.some((a) => a.status === 'PENDING')) return;
     const run = await this.prisma.agentRun.findUnique({
       where: { id: agentRunId },
       select: {
@@ -244,10 +250,12 @@ export class AgentToolsService {
         agent: { select: { canMentionAgents: true } },
       },
     });
-    if (!run?.agent.canMentionAgents) return;
+    if (!run) return;
     const channel = await this.prisma.channel.findUnique({ where: { id: run.channelId }, select: { id: true, kind: true, archivedAt: true } });
     if (!channel || channel.archivedAt) return;
-    await this.triggers.fromAgent(run, channel, dto);
+    // Primeiro os chamados: a continuação do agente já sabe que eles entraram e não os chama de novo.
+    if (run.agent.canMentionAgents && all.every((a) => a.status === 'APPROVED')) await this.triggers.fromAgent(run, channel, dto);
+    if (all.some((a) => a.status !== 'REJECTED')) await this.triggers.followUp(run, channel, { id: messageId, parentId: dto.parentId });
   }
 
   private async emit(messageId: string) {

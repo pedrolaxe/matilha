@@ -400,8 +400,14 @@ describe('Integrações e tarefas (e2e)', () => {
 
     // Aprovada e criada: agora o @qa-ia entra, e o histórico dele já traz a chave da issue.
     await waitFor(async () => ((await qaRuns()).some((r) => r.status === 'DONE') ? true : null));
-    const qaPrompt = llm.calls.at(-1)!.messages.map((m) => m.content).join('\n');
-    expect(qaPrompt).toContain('[Ação aprovada: Criar Task em NOW: “Critérios do SSO” → {"key":"NOW-99"');
+    const qaPrompt = llm.calls.find((c) => c.messages[0].content.includes('(@qa-ia)') && c.messages.some((m) => m.content.includes('NOW-99')))!;
+    expect(qaPrompt.messages.map((m) => m.content).join('\n')).toContain('[Ação aprovada: Criar Task em NOW: “Critérios do SSO” → {"key":"NOW-99"');
+    // E o próprio agente volta para contar o resultado, acionado pela mensagem dele (sem chamar o @qa-ia de novo).
+    const poRuns = () => prisma.agentRun.findMany({ where: { channelId: channel.body.id, agentId: ids.po, triggerMessageId: message.id } });
+    await waitFor(async () => ((await poRuns()).some((r) => r.status === 'DONE') ? true : null));
+    const followUp = llm.calls.find((c) => c.messages.at(-1)!.content.includes('foram decididas'))!;
+    expect(followUp.messages.map((m) => m.content).join('\n')).toContain('{"key":"NOW-99"');
+    expect(await qaRuns()).toHaveLength(1);
 
     // Segundo clique não cria de novo.
     await as('pedro').post(`/approvals/${id}/approve`).expect(200);
@@ -460,8 +466,9 @@ describe('Integrações e tarefas (e2e)', () => {
     expect(dto.body.approvals[0]).toMatchObject({ status: 'REJECTED', decidedById: ids.pedro });
     expect(jiraCalls.some((c) => c.path.endsWith('/comment'))).toBe(false);
     await sleep(300);
-    // Recusada: a cadeia para aqui, o @qa-ia não é chamado.
+    // Recusada: a cadeia para aqui, o @qa-ia não é chamado e o agente não volta.
     expect(await prisma.agentRun.count({ where: { channelId: channel.body.id, agentId: ids.qa } })).toBe(0);
+    expect(await prisma.agentRun.count({ where: { triggerMessageId: message.id } })).toBe(0);
   });
 
   it('Harness: o agente prepara o plano, a aprovação mostra o arquivo e só grava depois do "Aprovar"', async () => {

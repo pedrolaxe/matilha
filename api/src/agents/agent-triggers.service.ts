@@ -68,8 +68,11 @@ export class AgentTriggersService implements OnModuleInit {
     run: { tenantId: string; agentId: string; chainId: string; depth: number; triggeredById: string | null },
     channel: { id: string; kind: string },
     message: MessageDto,
+    skip: string[] = [],
   ) {
-    const ids = new Set(message.mentions.filter((m) => m.type === 'agent' && m.id !== run.agentId).map((m) => m.id));
+    const ids = new Set(
+      message.mentions.filter((m) => m.type === 'agent' && m.id !== run.agentId && !skip.includes(m.id)).map((m) => m.id),
+    );
     for (const agentId of ids) {
       await this.enqueue({
         tenantId: run.tenantId,
@@ -81,6 +84,15 @@ export class AgentTriggersService implements OnModuleInit {
         triggeredById: run.triggeredById,
       });
     }
+  }
+
+  /** As ações que o agente pediu foram decididas: ele volta à conversa, acionado pela própria mensagem. */
+  async followUp(
+    run: { tenantId: string; agentId: string; chainId: string; depth: number; triggeredById: string | null },
+    channel: { id: string; kind: string },
+    message: { id: string; parentId: string | null },
+  ) {
+    await this.enqueue({ ...run, channel, message, depth: run.depth + 1 });
   }
 
   /** Rotina agendada ou evento externo: o agente responde à mensagem de sistema que acabou de entrar no canal. */

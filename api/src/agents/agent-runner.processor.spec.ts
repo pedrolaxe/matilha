@@ -46,11 +46,12 @@ describe('AgentRunnerProcessor', () => {
   let toolbox: Toolbox;
   let tools: { toolbox: ReturnType<typeof vi.fn>; execute: ReturnType<typeof vi.fn> };
 
-  function runner(llm: ScriptedLlm) {
+  function runner(llm: ScriptedLlm, trigger: Record<string, unknown> = { id: 'trigger', parentId: null, deletedAt: null }) {
     const prisma = {
       agentMemory: { findMany: vi.fn().mockResolvedValue([]) },
       agentRun: {
         findFirst: vi.fn().mockResolvedValue({ triggerMessageId: 'trigger' }),
+        findMany: vi.fn().mockResolvedValue([{ agentId: OTHER }]),
         findUnique: vi.fn().mockResolvedValue({
           id: 'run1',
           status: 'QUEUED',
@@ -69,7 +70,7 @@ describe('AgentRunnerProcessor', () => {
           return Promise.resolve({});
         }),
       },
-      message: { findUnique: vi.fn().mockResolvedValue({ id: 'trigger', parentId: null, deletedAt: null }) },
+      message: { findUnique: vi.fn().mockResolvedValue(trigger) },
       channel: { findUnique: vi.fn().mockResolvedValue({ id: 'c1', kind: 'PUBLIC', name: 'general', archivedAt: null }) },
     };
     const r = new AgentRunnerProcessor(
@@ -173,6 +174,14 @@ describe('AgentRunnerProcessor', () => {
     const mentions = messages.finish.mock.calls[0][3] as unknown[];
     expect(mentions).toEqual([{ type: 'agent', id: OTHER }]); // o chip aparece
     expect(triggers.fromAgent).not.toHaveBeenCalled(); // mas só entra depois da aprovação
+  });
+
+  it('ações decididas: o agente volta pela própria mensagem e não chama de novo quem já entrou', async () => {
+    const own = { id: 'trigger', parentId: null, deletedAt: null, authorType: 'AGENT', agentId: AGENT };
+    const llm = new ScriptedLlm([[text('Criei a NOW-99. @qa-ia já está nos testes.')]]);
+    await runner(llm, own).process(job);
+    expect(llm.requests[0].messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('foram decididas') });
+    expect(triggers.fromAgent).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), [OTHER]);
   });
 
   it('agente sem permissão de chamar outros não aciona ninguém', async () => {

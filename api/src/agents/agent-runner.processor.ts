@@ -131,6 +131,8 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       return;
     }
 
+    // Acionado pela própria mensagem: as ações que ele pediu foram decididas (AgentToolsService.decide).
+    const followUp = trigger.authorType === 'AGENT' && trigger.agentId === run.agentId;
     const directory = await this.directory(run.tenantId);
     // Só o que pode ser dito aqui: memórias deste canal, de canais públicos e as adicionadas na tela.
     const memories = await this.prisma.agentMemory.findMany({
@@ -151,6 +153,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
       directory,
       history: await this.history(channel.id, trigger),
+      followUp,
     });
 
     const model = run.agent.model || llm.defaultModel;
@@ -313,7 +316,11 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     // Com ação esperando aprovação, os agentes chamados só entram depois que ela der certo
     // (AgentToolsService.decide), e já veem o resultado (ex.: a chave da tarefa criada).
     if (run.agent.canMentionAgents && !approvals) {
-      await this.triggers.fromAgent(run, { id: channel.id, kind: channel.kind }, dto);
+      // Na continuação, quem a mensagem anterior já acionou não entra de novo.
+      const skip = followUp
+        ? (await this.prisma.agentRun.findMany({ where: { triggerMessageId: trigger.id }, select: { agentId: true } })).map((r) => r.agentId)
+        : [];
+      await this.triggers.fromAgent(run, { id: channel.id, kind: channel.kind }, dto, skip);
     }
   }
 
