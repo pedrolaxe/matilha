@@ -178,6 +178,8 @@ export interface ToolApproval {
 export interface MessagePage {
   messages: ChatMessage[];
   hasMore: boolean;
+  /** Só no `?around=`: a mensagem pedida está na página. */
+  found?: boolean;
 }
 
 export interface ThreadData {

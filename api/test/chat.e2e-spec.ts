@@ -149,6 +149,73 @@ describe('Chat (e2e)', () => {
     expect(afterDelete.body.replies[0]).toMatchObject({ deleted: true, content: '' });
   });
 
+  it('ir até uma mensagem antiga: página de um pouco antes dela até a mais nova', async () => {
+    const channel = await as('pedro').post('/channels', { name: `e2e-around-${Date.now().toString(36)}`, kind: 'PRIVATE', memberIds: [ids.ana] }).expect(201);
+    createdChannels.push(channel.body.id);
+    const sent: string[] = [];
+    for (let i = 0; i < 15; i++) {
+      const m = await as('pedro').post(`/channels/${channel.body.id}/messages`, { content: `msg ${i}` }).expect(201);
+      sent.push(m.body.id);
+    }
+    const reply = await as('ana').post(`/channels/${channel.body.id}/messages`, { content: 'na thread', parentId: sent[12] }).expect(201);
+
+    const page = await as('ana').get(`/channels/${channel.body.id}/messages?around=${sent[12]}`).expect(200);
+    // 10 antes dela, ela e as 2 mais novas; ainda há mais antigas para carregar rolando.
+    expect(page.body).toMatchObject({ found: true, hasMore: true });
+    expect(page.body.messages.map((m: { id: string }) => m.id)).toEqual(sent.slice(2));
+
+    // Resposta de thread abre na mensagem-pai.
+    const viaReply = await as('ana').get(`/channels/${channel.body.id}/messages?around=${reply.body.id}`).expect(200);
+    expect(viaReply.body.messages[10].id).toBe(sent[12]);
+
+    // Mensagem de outro canal não vaza: abre nas mais novas.
+    const other = await as('ana').get(`/channels/${channel.body.id}/messages?around=${ids.root}`).expect(200);
+    expect(other.body.found).toBe(false);
+    await as('bruno').get(`/channels/${channel.body.id}/messages?around=${sent[12]}`).expect(404);
+  });
+
+  it('seções: só admin cria, renomeia, ordena e exclui; canal volta para Canais', async () => {
+    await as('ana').post('/channel-sections', { name: 'Não pode' }).expect(403);
+    const a = await as('pedro').post('/channel-sections', { name: 'E2E A' }).expect(201);
+    const b = await as('pedro').post('/channel-sections', { name: 'E2E B' }).expect(201);
+    try {
+      await as('ana').patch(`/channel-sections/${a.body.id}`, { name: 'x' }).expect(403);
+      expect((await as('pedro').patch(`/channel-sections/${a.body.id}`, { name: 'E2E Projetos' }).expect(200)).body.name).toBe('E2E Projetos');
+
+      const before = (await as('pedro').get('/channels')).body.sections.map((s: { id: string }) => s.id);
+      await as('pedro').post('/channel-sections/order', { ids: [b.body.id] }).expect(400); // faltam seções
+      const order = [b.body.id, ...before.filter((id: string) => id !== b.body.id)];
+      await as('pedro').post('/channel-sections/order', { ids: order }).expect(204);
+      expect((await as('ana').get('/channels')).body.sections.map((s: { id: string }) => s.id)).toEqual(order);
+
+      const channel = await as('ana').post('/channels', { name: `e2e-sec-${Date.now().toString(36)}` }).expect(201);
+      createdChannels.push(channel.body.id);
+      await as('ana').patch(`/channels/${channel.body.id}`, { sectionId: a.body.id }).expect(200);
+      await as('pedro').del(`/channel-sections/${a.body.id}`).expect(204);
+      expect((await as('ana').get(`/channels/${channel.body.id}`)).body.sectionId).toBeNull();
+    } finally {
+      await prisma.channelSection.deleteMany({ where: { id: { in: [a.body.id, b.body.id] } } });
+    }
+  });
+
+  it('aviso na DM: silenciar não notifica; voltar a "todas" notifica', async () => {
+    const dm = await as('pedro').post('/dms', { userIds: [ids.bruno] }).expect(200);
+    const count = () => prisma.notification.count({ where: { userId: ids.bruno, channelId: dm.body.id } });
+    await as('bruno').patch(`/channels/${dm.body.id}/notifications`, { level: 'NONE' }).expect(200);
+    expect((await as('bruno').get(`/channels/${dm.body.id}`)).body.notifyLevel).toBe('NONE');
+    const before = await count();
+    const quiet = await as('pedro').post(`/channels/${dm.body.id}/messages`, { content: 'silenciosa' }).expect(201);
+    createdMessages.push(quiet.body.id);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await count()).toBe(before);
+    await as('bruno').patch(`/channels/${dm.body.id}/notifications`, { level: 'ALL' }).expect(200);
+    const loud = await as('pedro').post(`/channels/${dm.body.id}/messages`, { content: 'com aviso' }).expect(201);
+    createdMessages.push(loud.body.id);
+    // O aviso é criado depois da resposta: espera um pouco.
+    for (let i = 0; i < 30 && (await count()) === before; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await count()).toBe(before + 1);
+  });
+
   it('DM é reaproveitada e fica fechada para quem não está nela', async () => {
     // A DM Pedro↔Ana pode já existir no banco de dev: nesse caso não há evento nem limpeza.
     const before = await as('pedro').get('/channels');

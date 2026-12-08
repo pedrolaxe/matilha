@@ -347,8 +347,24 @@ const LEVELS: { value: NotifyLevel; label: string }[] = [
   { value: "NONE", label: "Nada (silenciado)" },
 ];
 
-/** Submenu "Notificações" do menu do canal. */
-export function NotifyLevelSubmenu({ channelId, level, onChanged }: { channelId: string; level: NotifyLevel; onChanged: () => void }) {
+/** Na conversa direta toda mensagem é para você: avisa de tudo ou silencia. */
+export const DM_LEVELS: { value: NotifyLevel; label: string }[] = [
+  { value: "ALL", label: "Todas as mensagens" },
+  { value: "NONE", label: "Nada (silenciada)" },
+];
+
+/** Submenu "Notificações" do menu do canal (ou da conversa direta, com `levels={DM_LEVELS}`). */
+export function NotifyLevelSubmenu({
+  channelId,
+  level,
+  onChanged,
+  levels = LEVELS,
+}: {
+  channelId: string;
+  level: NotifyLevel;
+  onChanged: () => void;
+  levels?: { value: NotifyLevel; label: string }[];
+}) {
   const call = useTenantApi();
   const save = useMutation({
     mutationFn: (next: NotifyLevel) => call(`/channels/${channelId}/notifications`, { method: "PATCH", body: { level: next } }),
@@ -365,7 +381,7 @@ export function NotifyLevelSubmenu({ channelId, level, onChanged }: { channelId:
       <DropdownMenuSubContent>
         <DropdownMenuGroup>
           <DropdownMenuRadioGroup value={level} onValueChange={(next) => save.mutate(next as NotifyLevel)}>
-            {LEVELS.map((l) => (
+            {levels.map((l) => (
               <DropdownMenuRadioItem key={l.value} value={l.value}>
                 {l.label}
               </DropdownMenuRadioItem>

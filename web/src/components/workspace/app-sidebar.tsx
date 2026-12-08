@@ -56,6 +56,7 @@ import { PRESENCE_LABEL, PRESENCE_STATUSES, type Agent, type PresenceStatus, typ
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
 import { DmMenu } from "./dm-menu";
+import { NewSectionItem, SectionMenu } from "./section-menu";
 import { PresenceDot, StatusDot } from "./presence-dot";
 import { useRealtime } from "./realtime-provider";
 import { useOpenSearch } from "./search-command";
@@ -246,7 +247,7 @@ function CollapsibleGroup({
 }
 
 function ChannelGroups() {
-  const { slug } = useWorkspace();
+  const { slug, isAdmin } = useWorkspace();
   const pathname = usePathname();
   const query = useTenantQuery<SidebarData>(["channels"], "/channels");
   const [creating, setCreating] = useState(false);
@@ -269,7 +270,7 @@ function ChannelGroups() {
   const { sections = [], channels = [] } = query.data ?? {};
   const groups = [
     { id: "default", name: "Canais", channels: channels.filter((c) => !c.sectionId) },
-    ...sections.map((s) => ({ id: s.id, name: s.name, channels: channels.filter((c) => c.sectionId === s.id) })),
+    ...sections.map((s) => ({ id: s.id, name: s.name, section: s, channels: channels.filter((c) => c.sectionId === s.id) })),
   ];
 
   return (
@@ -279,11 +280,13 @@ function ChannelGroups() {
           key={group.id}
           label={group.name}
           action={
-            group.id === "default" && (
+            group.id === "default" ? (
               <SidebarGroupAction title="Criar canal" onClick={() => setCreating(true)}>
                 <PlusIcon />
                 <span className="sr-only">Criar canal</span>
               </SidebarGroupAction>
+            ) : (
+              isAdmin && "section" in group && group.section && <SectionMenu section={group.section} sections={sections} />
             )
           }
         >
@@ -313,6 +316,7 @@ function ChannelGroups() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {group.id === "default" && isAdmin && <NewSectionItem />}
           </SidebarMenu>
         </CollapsibleGroup>
       ))}

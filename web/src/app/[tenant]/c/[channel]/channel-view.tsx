@@ -26,6 +26,7 @@ import { Conversation } from "@/components/chat/conversation";
 import { useConfirm } from "@/components/confirm-dialog";
 import { EditTopicDialog } from "@/components/workspace/channel-dialogs";
 import { NotifyLevelSubmenu } from "@/components/workspace/notifications";
+import { MoveToSectionSubmenu } from "@/components/workspace/section-menu";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { chatKeys } from "@/lib/chat-cache";
@@ -76,6 +77,7 @@ function ChannelConversation({ channelId }: { channelId: string }) {
     queryKey: chatKeys.channel(slug, channelId),
     queryFn: () => call<ChannelDetail>(`/channels/${channelId}`),
   });
+  const sidebar = useTenantQuery<Sidebar>(["channels"], "/channels");
 
   const refresh = () =>
     Promise.all([
@@ -130,7 +132,7 @@ function ChannelConversation({ channelId }: { channelId: string }) {
       icon={<Icon className="size-4" />}
       actions={
         <>
-          <ChannelMembersPopover members={channel.members} channelName={channel.name} />
+          <ChannelMembersPopover channel={channel} onAdded={channel.isMember ? () => void refresh() : undefined} />
           {channel.isMember && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Opções do canal" />}>
@@ -145,6 +147,12 @@ function ChannelConversation({ channelId }: { channelId: string }) {
                   {channel.notifyLevel && (
                     <NotifyLevelSubmenu channelId={channel.id} level={channel.notifyLevel} onChanged={() => void refresh()} />
                   )}
+                  <MoveToSectionSubmenu
+                    channelId={channel.id}
+                    sectionId={channel.sectionId}
+                    sections={sidebar.data?.sections ?? []}
+                    onChanged={() => void refresh()}
+                  />
                   <DropdownMenuItem onClick={() => leave.mutate()}>
                     <LogOutIcon />
                     Sair do canal

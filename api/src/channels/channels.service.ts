@@ -388,6 +388,30 @@ export class ChannelsService {
     return section;
   }
 
+  async renameSection(sectionId: string, name: string) {
+    const { tenantId } = this.tenant.require();
+    await this.findSection(sectionId);
+    const section = await this.db.client.channelSection.update({
+      where: { id: sectionId },
+      data: { name: name.trim() },
+      select: { id: true, name: true, order: true },
+    });
+    this.realtime.emitToTenant(tenantId, 'channel.changed', {});
+    return section;
+  }
+
+  async orderSections(ids: string[]) {
+    const { tenantId } = this.tenant.require();
+    const existing = await this.db.client.channelSection.findMany({ select: { id: true } });
+    const unique = [...new Set(ids)];
+    if (unique.length !== existing.length || !existing.every((s) => unique.includes(s.id))) {
+      throw new BadRequestException('Mande todas as seções, cada uma uma vez');
+    }
+    // Poucas seções: uma atualização por vez (cada consulta do TenantPrisma já é a própria transação).
+    for (const [i, id] of unique.entries()) await this.db.client.channelSection.update({ where: { id }, data: { order: i + 1 } });
+    this.realtime.emitToTenant(tenantId, 'channel.changed', {});
+  }
+
   async deleteSection(sectionId: string) {
     const { tenantId } = this.tenant.require();
     await this.findSection(sectionId);

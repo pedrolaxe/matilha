@@ -252,6 +252,82 @@ export function NewMessageDialog({ open, onOpenChange }: DialogProps) {
   );
 }
 
+/** "Adicionar pessoas" a um canal (público ou privado) de que eu já sou membro. */
+export function AddMembersDialog({
+  open,
+  onOpenChange,
+  channel,
+  onAdded,
+}: DialogProps & { channel: Pick<ChannelDetail, "id" | "name" | "kind" | "members">; onAdded: () => void }) {
+  const call = useTenantApi();
+  const members = useTenantQuery<TeamMember[]>(["members"], "/team/members");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  function close(next: boolean) {
+    onOpenChange(next);
+    if (!next) setSelected([]);
+  }
+
+  const add = useMutation({
+    mutationFn: () => call(`/channels/${channel.id}/members`, { method: "POST", body: { userIds: selected } }),
+    onSuccess: () => {
+      toast.success(selected.length === 1 ? "Pessoa adicionada" : `${selected.length} pessoas adicionadas`);
+      onAdded();
+      close(false);
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const inChannel = new Set(channel.members.map((m) => m.id));
+  const people = (members.data ?? []).filter((m) => !inChannel.has(m.user.id));
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="gap-0 p-0">
+        <DialogHeader className="p-4 pb-2">
+          <DialogTitle>Adicionar pessoas a #{channel.name}</DialogTitle>
+          <DialogDescription>
+            {channel.kind === "PRIVATE"
+              ? "Canal privado: quem você adicionar passa a ver todas as mensagens, inclusive as antigas."
+              : "Elas entram no canal e passam a vê-lo na sidebar."}
+          </DialogDescription>
+        </DialogHeader>
+        <Command>
+          <CommandInput placeholder="Buscar pessoas…" />
+          <CommandList>
+            <CommandEmpty>{people.length ? "Ninguém com esse nome." : "Toda a equipe já está no canal."}</CommandEmpty>
+            <CommandGroup>
+              {people.map((m) => {
+                const checked = selected.includes(m.user.id);
+                return (
+                  <CommandItem
+                    key={m.user.id}
+                    value={`${m.user.name} ${m.user.email}`}
+                    onSelect={() =>
+                      setSelected((s) => (checked ? s.filter((id) => id !== m.user.id) : [...s, m.user.id]))
+                    }
+                  >
+                    <UserAvatar name={m.user.name} avatarUrl={m.user.avatarUrl} size="sm" />
+                    <span className="truncate">{m.user.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">{m.title}</span>
+                    {checked && <CheckIcon className="ml-auto" />}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+        <DialogFooter className="m-0">
+          <Button disabled={selected.length === 0 || add.isPending} onClick={() => add.mutate()}>
+            {add.isPending && <Spinner data-icon="inline-start" />}
+            Adicionar{selected.length > 1 ? ` ${selected.length}` : ""}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Abre a DM com uma pessoa (botão "Mensagem" da Equipe). */
 export function useOpenDm() {
   const { slug } = useWorkspace();

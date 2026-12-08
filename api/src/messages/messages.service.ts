@@ -11,6 +11,10 @@ import { MessageHooks } from './message-hooks.js';
 import { messageInclude, parseMentions, toMessageDto, type Mention, type MessageDto } from './message.mapper.js';
 
 const PAGE_SIZE = 50;
+/** Até quantas mensagens o "ir até a mensagem" carrega de uma vez (dela até a mais nova). */
+const AROUND_MAX = 1000;
+/** Quantas mensagens antes dela, para dar contexto. */
+const AROUND_BEFORE = 10;
 const channelBrief = { id: true, name: true, kind: true } as const;
 
 @Injectable()
@@ -36,6 +40,39 @@ export class MessagesService {
     });
     const hasMore = rows.length > limit;
     return { messages: rows.slice(0, limit).reverse().map(toMessageDto), hasMore };
+  }
+
+  /**
+   * Página única que vai de um pouco antes da mensagem até a mais nova, para a tela
+   * abrir com ela carregada. Mensagem de thread aponta para a mensagem-pai. Mais de
+   * AROUND_MAX depois dela: devolve só as mais novas (`found: false`).
+   */
+  async around(channelId: string, messageId: string) {
+    await this.channels.assertCanRead(channelId);
+    const target = await this.db.client.message.findFirst({
+      where: { id: messageId, channelId },
+      select: { id: true, parentId: true, createdAt: true },
+    });
+    const anchor = target?.parentId
+      ? await this.db.client.message.findFirst({ where: { id: target.parentId, channelId }, select: { id: true, createdAt: true } })
+      : target;
+    if (!anchor) return { ...(await this.list(channelId)), found: false };
+
+    const newer = await this.db.client.message.findMany({
+      where: { channelId, parentId: null, createdAt: { gte: anchor.createdAt } },
+      include: messageInclude,
+      orderBy: { createdAt: 'desc' },
+      take: AROUND_MAX + 1,
+    });
+    if (newer.length > AROUND_MAX) return { ...(await this.list(channelId)), found: false };
+    const older = await this.db.client.message.findMany({
+      where: { channelId, parentId: null, createdAt: { lt: anchor.createdAt } },
+      include: messageInclude,
+      orderBy: { createdAt: 'desc' },
+      take: AROUND_BEFORE + 1,
+    });
+    const rows = [...older.slice(0, AROUND_BEFORE), ...newer].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    return { messages: rows.map(toMessageDto), hasMore: older.length > AROUND_BEFORE, found: true };
   }
 
   async thread(messageId: string): Promise<{ parent: MessageDto; replies: MessageDto[] }> {

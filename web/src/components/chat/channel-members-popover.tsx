@@ -1,37 +1,69 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MessageSquareIcon, SearchIcon, UsersIcon } from "lucide-react";
+import { MessageSquareIcon, SearchIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import { UserAvatar } from "@/components/avatars";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useOpenDm } from "@/components/workspace/channel-dialogs";
+import { AddMembersDialog, useOpenDm } from "@/components/workspace/channel-dialogs";
 import { PresenceDot } from "@/components/workspace/presence-dot";
 import { useRealtime } from "@/components/workspace/realtime-provider";
 import { useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
-import { PRESENCE_LABEL, type PresenceStatus, type TeamMember, type UserBrief } from "@/lib/types";
+import { PRESENCE_LABEL, type ChannelDetail, type PresenceStatus, type TeamMember, type UserBrief } from "@/lib/types";
 
 /** Ordem na lista: quem está disponível primeiro, offline por último. */
 const ORDER: Record<PresenceStatus, number> = { available: 0, busy: 1, away: 2, offline: 3 };
 /** A partir de quantas pessoas aparece a busca. */
 const SEARCH_FROM = 8;
 
-/** Botão "👥 N" do cabeçalho do canal: abre a lista de quem está nele. */
-export function ChannelMembersPopover({ members, channelName }: { members: UserBrief[]; channelName: string | null }) {
+/**
+ * Botão "👥 N" do cabeçalho do canal: abre a lista de quem está nele. Com `onAdded`
+ * (sou membro do canal), mostra também "Adicionar pessoas".
+ */
+export function ChannelMembersPopover({
+  channel,
+  onAdded,
+}: {
+  channel: Pick<ChannelDetail, "id" | "name" | "kind" | "members">;
+  onAdded?: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const { members, name: channelName } = channel;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="sm" aria-label={`Membros (${members.length})`} />}>
-        <UsersIcon data-icon="inline-start" />
-        {members.length}
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 gap-0 p-0">
-        {open && <MemberList members={members} channelName={channelName} onDone={() => setOpen(false)} />}
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger render={<Button variant="ghost" size="sm" aria-label={`Membros (${members.length})`} />}>
+          <UsersIcon data-icon="inline-start" />
+          {members.length}
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 gap-0 p-0">
+          {open && <MemberList members={members} channelName={channelName} onDone={() => setOpen(false)} />}
+          {open && onAdded && (
+            <>
+              <Separator />
+              <div className="p-1">
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setOpen(false);
+                    setAdding(true);
+                  }}
+                >
+                  <UserPlusIcon data-icon="inline-start" />
+                  Adicionar pessoas
+                </Button>
+              </div>
+            </>
+          )}
+        </PopoverContent>
+      </Popover>
+      {onAdded && <AddMembersDialog open={adding} onOpenChange={setAdding} channel={channel} onAdded={onAdded} />}
+    </>
   );
 }
 

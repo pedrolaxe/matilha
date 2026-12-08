@@ -1,7 +1,10 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { BellOffIcon, EllipsisIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   Empty,
   EmptyDescription,
@@ -12,6 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/avatars";
 import { Conversation } from "@/components/chat/conversation";
+import { DM_LEVELS, NotifyLevelSubmenu } from "@/components/workspace/notifications";
 import { PresenceDot } from "@/components/workspace/presence-dot";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
@@ -24,6 +28,7 @@ export function DmView() {
   const { id } = useParams<{ id: string }>();
   const { slug, me } = useWorkspace();
   const call = useTenantApi();
+  const queryClient = useQueryClient();
 
   const detail = useQuery({
     queryKey: chatKeys.channel(slug, id),
@@ -52,6 +57,9 @@ export function DmView() {
   const first = others[0];
   const allRemoved = others.length > 0 && others.every((m) => m.removed);
   const removedNames = others.filter((m) => m.removed).map((m) => m.name);
+  const level = detail.data.notifyLevel;
+  // "Só menções" não existe na DM: quem tinha escolhido antes conta como "todas".
+  const shownLevel = level === "NONE" ? "NONE" : "ALL";
 
   return (
     <Conversation
@@ -70,6 +78,28 @@ export function DmView() {
                 ? "Excluído da empresa"
                 : `Excluído da empresa: ${removedNames.join(", ")}`
               : undefined
+          }
+          actions={
+            level && (
+              <>
+                {level === "NONE" && <BellOffIcon className="size-4 text-muted-foreground" aria-label="Conversa silenciada" />}
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Avisos desta conversa" />}>
+                    <EllipsisIcon />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-48">
+                    <DropdownMenuGroup>
+                      <NotifyLevelSubmenu
+                        channelId={id}
+                        level={shownLevel}
+                        levels={DM_LEVELS}
+                        onChanged={() => void queryClient.invalidateQueries({ queryKey: chatKeys.channel(slug, id) })}
+                      />
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )
           }
           icon={
             first && (

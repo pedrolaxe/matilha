@@ -7,6 +7,8 @@ const MAX_CONTENT = 8000;
 
 const listQuery = z.object({
   before: z.iso.datetime().optional(),
+  /** Abre o canal já com esta mensagem carregada (veio da busca). */
+  around: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
@@ -25,6 +27,7 @@ export class MessagesController {
 
   @Get('channels/:id/messages')
   list(@Param('id', ParseUUIDPipe) id: string, @Query({ schema: listQuery }) query: z.infer<typeof listQuery>) {
+    if (query.around) return this.messages.around(id, query.around);
     return this.messages.list(id, query.before ? new Date(query.before) : undefined, query.limit);
   }
 

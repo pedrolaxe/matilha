@@ -21,6 +21,7 @@ const membersSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(200) });
 const dmSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(7) });
 const notifySchema = z.object({ level: z.enum(['ALL', 'MENTIONS', 'NONE']) });
 const sectionSchema = z.object({ name: z.string().trim().min(1).max(40) });
+const sectionOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
 
 @TenantScoped()
 @Controller()
@@ -105,6 +106,20 @@ export class ChannelsController {
   @Post('channel-sections')
   createSection(@Body({ schema: sectionSchema }) body: z.infer<typeof sectionSchema>) {
     return this.channels.createSection(body.name);
+  }
+
+  @TenantRoles(...ADMIN_ROLES)
+  @Patch('channel-sections/:id')
+  renameSection(@Param('id', ParseUUIDPipe) id: string, @Body({ schema: sectionSchema }) body: z.infer<typeof sectionSchema>) {
+    return this.channels.renameSection(id, body.name);
+  }
+
+  /** Nova ordem das seções (todas, de cima para baixo). */
+  @TenantRoles(...ADMIN_ROLES)
+  @Post('channel-sections/order')
+  @HttpCode(204)
+  orderSections(@Body({ schema: sectionOrderSchema }) body: z.infer<typeof sectionOrderSchema>) {
+    return this.channels.orderSections(body.ids);
   }
 
   @TenantRoles(...ADMIN_ROLES)

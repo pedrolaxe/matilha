@@ -2,7 +2,8 @@
 
 import { Fragment, useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useMessageScroller, useMessageScrollerScrollable } from "@shadcn/react/message-scroller";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import {
@@ -91,15 +92,17 @@ export function MessageList({
 
   const messages = [...query.data.pages].reverse().flatMap((p) => p.messages);
   if (messages.length === 0) return <>{emptyState}</>;
-  return <Messages messages={messages} query={query} onOpenThread={onOpenThread} bubbles={bubbles} />;
+  return <Messages channelId={channelId} messages={messages} query={query} onOpenThread={onOpenThread} bubbles={bubbles} />;
 }
 
 function Messages({
+  channelId,
   messages,
   query,
   onOpenThread,
   bubbles,
 }: {
+  channelId: string;
   messages: ChatMessage[];
   query: { hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown };
   onOpenThread: (messageId: string) => void;
@@ -113,7 +116,7 @@ function Messages({
         <MessageScrollerViewport preserveScrollOnPrepend aria-label="Mensagens">
           <MessageScrollerContent className="gap-0 pt-4 pb-2">
             <FollowOwnMessage last={messages.at(-1)} />
-            <JumpTo messageId={highlight} loaded={messages.some((m) => m.id === highlight)} />
+            <JumpTo channelId={channelId} messageId={highlight} loaded={messages.some((m) => m.id === highlight)} />
             <LoadOlder
               hasMore={query.hasNextPage}
               loading={query.isFetchingNextPage}
@@ -204,14 +207,37 @@ function LoadOlder({ hasMore, loading, onLoad }: { hasMore: boolean; loading: bo
 
 /**
  * Veio da busca (?m=id): rola até a mensagem e tira o parâmetro depois de uns
- * segundos, para o destaque não voltar ao recarregar. Mensagens antigas que
- * ainda não foram carregadas não são buscadas: o canal abre no fim.
+ * segundos, para o destaque não voltar ao recarregar. Se ela ainda não foi
+ * carregada, troca as páginas por uma que vai de um pouco antes dela até a mais
+ * nova (`?around=`), e daí rola.
  */
-function JumpTo({ messageId, loaded }: { messageId: string | null; loaded: boolean }) {
+function JumpTo({ channelId, messageId, loaded }: { channelId: string; messageId: string | null; loaded: boolean }) {
+  const { slug } = useWorkspace();
+  const call = useTenantApi();
+  const queryClient = useQueryClient();
   const { scrollToMessage } = useMessageScroller();
   const router = useRouter();
   const pathname = usePathname();
   const done = useRef<string | null>(null);
+  const fetched = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!messageId || loaded || fetched.current === messageId) return;
+    fetched.current = messageId;
+    void call<MessagePage>(`/channels/${channelId}/messages?around=${encodeURIComponent(messageId)}`)
+      .then((page) => {
+        if (!page.found) {
+          toast.info("Essa mensagem é antiga demais para abrir aqui; o canal abriu nas mais recentes.");
+          router.replace(pathname, { scroll: false });
+          return;
+        }
+        queryClient.setQueryData<InfiniteData<MessagePage, string | null>>(chatKeys.messages(slug, channelId), {
+          pages: [page],
+          pageParams: [null],
+        });
+      })
+      .catch((e: Error) => toast.error(e.message));
+  }, [messageId, loaded, channelId, call, queryClient, slug, router, pathname]);
 
   useEffect(() => {
     if (!messageId || !loaded || done.current === messageId) return;
