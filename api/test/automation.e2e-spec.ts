@@ -159,7 +159,14 @@ describe('Agentes proativos (e2e)', () => {
 
   it('memória: admin vê e apaga, o agente recebe no prompt e guarda/esquece pelas ferramentas', async () => {
     await as('ana').post(`/agents/${ids.po}/memories`, { content: 'não pode' }).expect(403);
-    const added = await as('pedro').post(`/agents/${ids.po}/memories`, { content: 'A NOW-861 foi para STG em 28/11.' }).expect(201);
+    const added = await as('pedro').post(`/agents/${ids.po}/memories`, { content: 'A NOW-861 foi para STG em 28/11.', kind: 'EVENT' }).expect(201);
+    // Evento vence em 30 dias; sem integração de tarefas, nada a conferir.
+    expect(added.body).toMatchObject({ kind: 'EVENT', refs: null });
+    expect(new Date(added.body.expiresAt).getTime() - Date.now()).toBeGreaterThan(29 * 86_400_000);
+    // Evento vencido não vai ao prompt.
+    const expired = await prisma.agentMemory.create({
+      data: { tenantId: ids.tenant, agentId: ids.po, content: 'Evento velho', kind: 'EVENT', expiresAt: new Date(Date.now() - 1000) },
+    });
     expect((await as('ana').get(`/agents/${ids.po}/memories`).expect(200)).body.map((m: { content: string }) => m.content)).toContain('A NOW-861 foi para STG em 28/11.');
 
     // A memória entra no prompt da próxima resposta.
@@ -169,18 +176,25 @@ describe('Agentes proativos (e2e)', () => {
     const system = llm.calls.at(-1)!.messages[0].content;
     expect(system).toContain(`[${added.body.id}]`);
     expect(system).toContain('A NOW-861 foi para STG em 28/11.');
+    expect(system).toContain('O que aconteceu (eventos');
+    expect(system).not.toContain(`[${expired.id}]`);
+    expect((await as('pedro').get(`/agents/${ids.po}/memories`).expect(200)).body.find((m: { id: string }) => m.id === expired.id)).toMatchObject({ expired: true });
     expect(llm.calls.at(-1)!.tools?.map((t) => t.function.name)).toEqual(expect.arrayContaining(['memory_save', 'memory_forget']));
 
     // Ferramentas: guardar e esquecer, só na memória do próprio agente.
     // O canal de teste é privado e só o Pedro está nele: o que o agente guardar ali não aparece para a Ana.
     const box = await app.get(AgentToolsService).toolbox(ids.tenant, [], { agentId: ids.po, messageId: null, channelId: ids.channel });
     const save = box.tools.get('memory_save')!;
-    const saved = (await save.tool.run(null, { content: 'O Pedro prefere planos com até 6 passos.' })) as { id: string };
+    const saved = (await save.tool.run(null, { content: 'O Pedro prefere planos com até 6 passos.', kind: 'fato' })) as { id: string };
     expect(await prisma.agentMemory.findUnique({ where: { id: saved.id } })).toMatchObject({
       agentId: ids.po,
       channelId: ids.channel,
       content: 'O Pedro prefere planos com até 6 passos.',
+      kind: 'FACT',
+      expiresAt: null,
     });
+    // Guardar limpa os eventos vencidos.
+    expect(await prisma.agentMemory.findUnique({ where: { id: expired.id } })).toBeNull();
     const seen = (who: string) => as(who).get(`/agents/${ids.po}/memories`).then((r) => r.body.map((m: { id: string }) => m.id));
     expect(await seen('pedro')).toContain(saved.id);
     expect(await seen('ana')).not.toContain(saved.id);

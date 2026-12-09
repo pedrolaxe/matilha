@@ -123,16 +123,19 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
         tenantId: run.tenantId,
         agentId: run.agentId,
         OR: [{ channelId: null }, { channelId: channel.id }, { channel: { kind: 'PUBLIC' } }],
+        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }], // evento vencido sai
       },
-      select: { id: true, content: true, createdAt: true },
-      orderBy: { createdAt: 'desc' },
+      select: { id: true, content: true, createdAt: true, kind: true, refs: true },
+      orderBy: [{ kind: 'asc' }, { createdAt: 'desc' }], // fatos (valem sempre) antes dos eventos
       take: MEMORIES_IN_PROMPT,
     });
+    // Tarefa citada que mudou de status desde que o agente guardou: vai marcada.
+    const stale = await this.tools.staleNotes(run.tenantId, memories);
     const prompt = buildPrompt({
       agent: run.agent,
       tenantName: run.tenant.name,
       companyContext: llm.agentContext,
-      memories,
+      memories: memories.map(({ refs: _refs, ...m }) => ({ ...m, stale: stale.get(m.id) ?? null })),
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
       directory,
       history: window.messages,

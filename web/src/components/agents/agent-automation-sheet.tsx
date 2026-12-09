@@ -486,6 +486,17 @@ function TriggerForm({ agent, onDone }: { agent: Agent; onDone: () => void }) {
 
 // ---------------- Memória ----------------
 
+function MemoryKindBadge({ memory }: { memory: AgentMemory }) {
+  if (memory.kind === "FACT") return <Badge variant="secondary">Fato</Badge>;
+  if (memory.expired) return <Badge variant="outline">Evento vencido</Badge>;
+  const expires = memory.expiresAt ? new Date(memory.expiresAt) : null;
+  return (
+    <Badge variant="outline">
+      Evento{expires ? ` · até ${expires.toLocaleDateString("pt-BR", { day: "numeric", month: "short" })}` : ""}
+    </Badge>
+  );
+}
+
 function Memory({ agent }: { agent: Agent }) {
   const { slug, isAdmin } = useWorkspace();
   const call = useTenantApi();
@@ -493,10 +504,11 @@ function Memory({ agent }: { agent: Agent }) {
   const key = ["tenant", slug, "agent-memories", agent.id];
   const list = useTenantQuery<AgentMemory[]>(["agent-memories", agent.id], `/agents/${agent.id}/memories`);
   const [content, setContent] = useState("");
+  const [kind, setKind] = useState<AgentMemory["kind"]>("FACT");
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
 
   const add = useMutation({
-    mutationFn: () => call(`/agents/${agent.id}/memories`, { method: "POST", body: { content } }),
+    mutationFn: () => call(`/agents/${agent.id}/memories`, { method: "POST", body: { content, kind } }),
     onSuccess: () => {
       setContent("");
       refresh();
@@ -515,20 +527,34 @@ function Memory({ agent }: { agent: Agent }) {
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {agent.name} guarda aqui decisões, preferências e estados que vão importar depois. O que foi guardado num canal privado ou numa conversa direta só aparece (e só é usado) ali.
+        {agent.name} guarda aqui o que vai importar depois. <strong>Fatos</strong> valem sempre (preferências, regras, decisões);{" "}
+        <strong>eventos</strong> são o que aconteceu e saem da memória em 30 dias. Se uma tarefa citada mudar de status, o agente vê a
+        anotação como desatualizada e a corrige. O que foi guardado num canal privado ou numa conversa direta só aparece (e só é usado) ali.
       </p>
       {isAdmin && (
         <form
-          className="flex gap-2"
+          className="flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             if (content.trim().length >= 3) add.mutate();
           }}
         >
-          <Input value={content} onChange={(e) => setContent(e.target.value)} placeholder="Ex.: a NOW-861 foi para STG em 28/11" maxLength={500} aria-label="Fato para guardar" />
-          <Button type="submit" variant="secondary" disabled={add.isPending || content.trim().length < 3}>
-            Guardar
-          </Button>
+          <ToggleGroup variant="outline" size="sm" value={[kind]} onValueChange={(v) => v[0] && setKind(v[0] as AgentMemory["kind"])}>
+            <ToggleGroupItem value="FACT">Fato (vale sempre)</ToggleGroupItem>
+            <ToggleGroupItem value="EVENT">Evento (30 dias)</ToggleGroupItem>
+          </ToggleGroup>
+          <div className="flex gap-2">
+            <Input
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder={kind === "FACT" ? "Ex.: o Pedro prefere planos com no máximo 6 passos" : "Ex.: a NOW-861 foi para STG em 28/11"}
+              maxLength={500}
+              aria-label="O que guardar"
+            />
+            <Button type="submit" variant="secondary" disabled={add.isPending || content.trim().length < 3}>
+              Guardar
+            </Button>
+          </div>
         </form>
       )}
       <Separator />
@@ -548,7 +574,8 @@ function Memory({ agent }: { agent: Agent }) {
             <Item key={m.id} size="sm" className="items-start px-0">
               <ItemContent className="min-w-0">
                 <p className="text-sm">{m.content}</p>
-                <ItemDescription>
+                <ItemDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <MemoryKindBadge memory={m} />
                   {when(m.createdAt)}
                   {m.channel
                     ? m.channel.kind === "PUBLIC" || m.channel.kind === "PRIVATE"

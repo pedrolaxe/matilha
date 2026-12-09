@@ -13,6 +13,24 @@ import type { MemberRole } from '../generated/prisma/enums.js';
 const RESULT_MAX_CHARS = 8000;
 const MAX_MEMORIES = 200;
 const MEMORY_MAX_CHARS = 500;
+/** Evento (o que aconteceu) sai do prompt depois disso. */
+export const EVENT_TTL_DAYS = 30;
+/** Chaves de tarefa no estilo do Jira (NOW-861). */
+const TASK_KEY_RE = /\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b/g;
+/** Quantas tarefas citadas guardar por fato e conferir por prompt. */
+const MAX_REFS_PER_MEMORY = 5;
+const MAX_REFS_CHECKED = 15;
+
+export type MemoryRef = { key: string; status: string };
+
+/** Chaves de tarefa citadas no texto (sem repetir). */
+export function taskKeys(text: string) {
+  return [...new Set(text.match(TASK_KEY_RE) ?? [])];
+}
+
+export function eventExpiry(from = new Date()) {
+  return new Date(from.getTime() + EVENT_TTL_DAYS * 24 * 60 * 60 * 1000);
+}
 
 interface BoundTool {
   integration: string;
@@ -92,22 +110,40 @@ export class AgentToolsService {
     return [
       {
         name: 'memory_save',
-        description:
-          'Guarda um fato curto para lembrar nas próximas conversas (ex.: "a NOW-861 foi para STG em 28/11", "o Pedro prefere planos com no máximo 6 passos"). Use para decisões, preferências e estados que vão importar depois; não guarde segredos nem o que já está no Jira.',
+        description: `Guarda algo curto para lembrar nas próximas conversas. Dois tipos: "fato" vale sempre (preferências, regras, decisões; ex.: "o Pedro prefere planos com no máximo 6 passos"); "evento" é o que aconteceu (ex.: "a NOW-861 foi para STG em 28/11") e sai da memória em ${EVENT_TTL_DAYS} dias. Não guarde segredos nem o que já está no Jira.`,
         requiresApproval: false,
         parameters: {
           type: 'object',
-          properties: { content: { type: 'string', description: `O fato, em uma frase (até ${MEMORY_MAX_CHARS} caracteres)` } },
-          required: ['content'],
+          properties: {
+            content: { type: 'string', description: `Em uma frase (até ${MEMORY_MAX_CHARS} caracteres)` },
+            kind: { type: 'string', enum: ['fato', 'evento'], description: 'fato = vale sempre; evento = o que aconteceu (vence em 30 dias)' },
+          },
+          required: ['content', 'kind'],
         },
         run: async (_cfg, args) => {
           const content = typeof args.content === 'string' ? args.content.trim().slice(0, MEMORY_MAX_CHARS) : '';
           if (content.length < 3) return { error: 'Fato vazio' };
+          const kind = args.kind === 'evento' ? 'EVENT' : 'FACT';
+          // Evento vencido não volta mais ao prompt: abre espaço antes de contar.
+          await this.prisma.agentMemory.deleteMany({ where: { tenantId, agentId, expiresAt: { lt: new Date() } } });
           const count = await this.prisma.agentMemory.count({ where: { tenantId, agentId } });
           if (count >= MAX_MEMORIES) return { error: `Memória cheia (${MAX_MEMORIES}). Peça para alguém apagar o que não vale mais.` };
+          const refs = await this.taskRefs(tenantId, content);
           // O canal fica junto: memória de conversa privada só volta nela (e para quem está nela).
-          const m = await this.prisma.agentMemory.create({ data: { tenantId, agentId, content, messageId, channelId }, select: { id: true } });
-          return { saved: true, id: m.id };
+          const m = await this.prisma.agentMemory.create({
+            data: {
+              tenantId,
+              agentId,
+              content,
+              messageId,
+              channelId,
+              kind,
+              expiresAt: kind === 'EVENT' ? eventExpiry() : null,
+              ...(refs.length && { refs }),
+            },
+            select: { id: true },
+          });
+          return { saved: true, id: m.id, kind: kind === 'EVENT' ? 'evento' : 'fato' };
         },
       },
       {
@@ -125,6 +161,48 @@ export class AgentToolsService {
         },
       },
     ];
+  }
+
+  /** Status de hoje das tarefas citadas no texto (para saber depois se o fato ficou desatualizado). */
+  async taskRefs(tenantId: string, content: string): Promise<MemoryRef[]> {
+    const keys = taskKeys(content).slice(0, MAX_REFS_PER_MEMORY);
+    if (!keys.length) return [];
+    const statuses = await this.currentStatuses(tenantId, keys);
+    return keys.flatMap((key) => (statuses.has(key) ? [{ key, status: statuses.get(key)! }] : []));
+  }
+
+  /**
+   * Memórias que citam tarefas cujo status mudou desde que foram guardadas: id → nota
+   * para o prompt (ex.: "NOW-861 agora está Concluído"). Sem integração de tarefas ou com
+   * erro, não marca nada.
+   */
+  async staleNotes(tenantId: string, memories: { id: string; refs: unknown }[]) {
+    const notes = new Map<string, string>();
+    const withRefs = memories.flatMap((m) => {
+      const refs = Array.isArray(m.refs) ? (m.refs as MemoryRef[]).filter((r) => r?.key && r?.status) : [];
+      return refs.length ? [{ id: m.id, refs }] : [];
+    });
+    const keys = [...new Set(withRefs.flatMap((m) => m.refs.map((r) => r.key)))].slice(0, MAX_REFS_CHECKED);
+    if (!keys.length) return notes;
+    const current = await this.currentStatuses(tenantId, keys);
+    for (const m of withRefs) {
+      const changed = m.refs.filter((r) => current.has(r.key) && current.get(r.key) !== r.status);
+      if (changed.length) notes.set(m.id, changed.map((r) => `${r.key} agora está ${current.get(r.key)}`).join('; '));
+    }
+    return notes;
+  }
+
+  private async currentStatuses(tenantId: string, keys: string[]) {
+    const statuses = new Map<string, string>();
+    try {
+      const source = await this.integrations.activeWithTasks(tenantId);
+      if (!source?.plugin.tasks) return statuses;
+      const tasks = await Promise.all(keys.map((key) => source.plugin.tasks!.get(source.config, key).catch(() => null)));
+      tasks.forEach((t, i) => t && statuses.set(keys[i], t.status));
+    } catch (e) {
+      this.logger.warn(`não consegui conferir o status das tarefas: ${(e as Error).message}`);
+    }
+    return statuses;
   }
 
   /** Executa uma chamada do modelo e devolve o texto que volta para ele. */

@@ -25,7 +25,7 @@ const triggerSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
-const memorySchema = z.object({ content: z.string().trim().min(3).max(500) });
+const memorySchema = z.object({ content: z.string().trim().min(3).max(500), kind: z.enum(['FACT', 'EVENT']).default('FACT') });
 
 /** Rotinas, gatilhos e memória de cada agente (admins configuram; todos veem). */
 @TenantScoped()
@@ -104,7 +104,7 @@ export class AutomationController {
   @Post('agents/:id/memories')
   @TenantRoles(...ADMIN_ROLES)
   addMemory(@Param('id', ParseUUIDPipe) id: string, @Body({ schema: memorySchema }) body: z.infer<typeof memorySchema>) {
-    return this.automation.addMemory(id, body.content);
+    return this.automation.addMemory(id, body.content, body.kind);
   }
 
   @Delete('memories/:id')

@@ -45,7 +45,7 @@ describe('AgentRunnerProcessor', () => {
   let triggers: { isCancelled: ReturnType<typeof vi.fn>; fromAgent: ReturnType<typeof vi.fn> };
   let llmConfig: { resolve: ReturnType<typeof vi.fn> };
   let toolbox: Toolbox;
-  let tools: { toolbox: ReturnType<typeof vi.fn>; execute: ReturnType<typeof vi.fn> };
+  let tools: { toolbox: ReturnType<typeof vi.fn>; execute: ReturnType<typeof vi.fn>; staleNotes: ReturnType<typeof vi.fn> };
   let summaries: { current: ReturnType<typeof vi.fn>; schedule: ReturnType<typeof vi.fn> };
   let window: { messages: unknown[]; olderBefore: Date | null };
 
@@ -134,7 +134,11 @@ describe('AgentRunnerProcessor', () => {
       specs: [{ type: 'function', function: { name: 'jira_search', description: 'buscar', parameters: {} } }],
       tools: new Map([['jira_search', { integration: 'jira', integrationName: 'Jira', tool: { requiresApproval: false } }]]) as Toolbox['tools'],
     };
-    tools = { toolbox: vi.fn().mockResolvedValue(toolbox), execute: vi.fn().mockResolvedValue('{"issues":[]}') };
+    tools = {
+      toolbox: vi.fn().mockResolvedValue(toolbox),
+      execute: vi.fn().mockResolvedValue('{"issues":[]}'),
+      staleNotes: vi.fn().mockResolvedValue(new Map()),
+    };
   });
 
   it('sem chave do OpenRouter: avisa no chat e não chama o modelo', async () => {

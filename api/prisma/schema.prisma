@@ -528,16 +528,21 @@ model AgentTrigger {
 
 /// Fato que o agente guardou para lembrar em outras conversas.
 model AgentMemory {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @db.Uuid
-  agentId   String   @db.Uuid
+  id        String     @id @default(uuid()) @db.Uuid
+  tenantId  String     @db.Uuid
+  agentId   String     @db.Uuid
   content   String
   /// Mensagem em que o agente guardou (para saber de onde veio).
-  messageId String?  @db.Uuid
+  messageId String?    @db.Uuid
   /// Canal em que foi guardada: memória de canal privado ou DM só aparece (e só vai ao prompt) para quem está nele.
   /// Vazio = adicionada na tela por um admin (vale para todos).
-  channelId String?  @db.Uuid
-  createdAt DateTime @default(now())
+  channelId String?    @db.Uuid
+  /// FACT vale sempre (preferência, regra, decisão); EVENT é o que aconteceu e vence em `expiresAt`.
+  kind      MemoryKind @default(FACT)
+  expiresAt DateTime?
+  /// Tarefas citadas e o status de quando foi guardada: [{ key, status }]. Status diferente hoje = desatualizada.
+  refs      Json?
+  createdAt DateTime   @default(now())
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   agent   Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
@@ -564,4 +569,9 @@ model ConversationSummary {
 
   @@unique([channelId, scope])
   @@index([tenantId])
+}
+
+enum MemoryKind {
+  FACT
+  EVENT
 }

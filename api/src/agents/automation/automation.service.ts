@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../realtime/redis.service.js';
 import { TenantContext } from '../../tenancy/tenant-context.js';
 import { TenantPrisma } from '../../tenancy/tenant-prisma.service.js';
+import { AgentToolsService, eventExpiry } from '../agent-tools.service.js';
 import { AgentAutomationService } from './agent-automation.service.js';
 import { HOOK_PREFIX, parseHook, passesFilter, SOURCE_LABEL, type HookSource } from './hooks.js';
 import { DEFAULT_TIMEZONE, ROUTINE_QUEUE, routineCron, routineLabel, type RoutineJob } from './routines.js';
@@ -80,6 +81,7 @@ export class AutomationService implements OnApplicationBootstrap {
     private readonly automation: AgentAutomationService,
     @InjectQueue(ROUTINE_QUEUE) private readonly queue: Queue<RoutineJob>,
     private readonly config: ConfigService<Env, true>,
+    private readonly tools: AgentToolsService,
   ) {}
 
   /** O agendador vive no Redis: ao subir, alinha com o banco (rotinas novas, apagadas ou mudadas). */
@@ -260,21 +262,34 @@ export class AutomationService implements OnApplicationBootstrap {
   async listMemories(agentId: string) {
     await this.agent(agentId);
     const { userId } = this.tenant.require();
-    return this.db.client.agentMemory.findMany({
+    const rows = await this.db.client.agentMemory.findMany({
       where: { agentId, ...this.readableMemory(userId) },
-      select: { id: true, content: true, messageId: true, createdAt: true, channel: { select: { name: true, kind: true } } },
-      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        content: true,
+        messageId: true,
+        createdAt: true,
+        kind: true,
+        expiresAt: true,
+        refs: true,
+        channel: { select: { name: true, kind: true } },
+      },
+      orderBy: [{ kind: 'asc' }, { createdAt: 'desc' }],
     });
+    const now = Date.now();
+    return rows.map((m) => ({ ...m, expired: !!m.expiresAt && m.expiresAt.getTime() < now }));
   }
 
-  async addMemory(agentId: string, content: string) {
+  async addMemory(agentId: string, content: string, kind: 'FACT' | 'EVENT' = 'FACT') {
     await this.agent(agentId);
+    await this.db.client.agentMemory.deleteMany({ where: { agentId, expiresAt: { lt: new Date() } } }); // eventos vencidos
     const count = await this.db.client.agentMemory.count({ where: { agentId } });
     if (count >= MAX_MEMORIES) throw new BadRequestException(`A memória deste agente está cheia (${MAX_MEMORIES}); apague algo antes.`);
     const { tenantId } = this.tenant.require();
+    const refs = await this.tools.taskRefs(tenantId, content);
     return this.db.client.agentMemory.create({
-      data: { tenantId, agentId, content: content.trim() },
-      select: { id: true, content: true, messageId: true, createdAt: true },
+      data: { tenantId, agentId, content: content.trim(), kind, expiresAt: kind === 'EVENT' ? eventExpiry() : null, ...(refs.length && { refs }) },
+      select: { id: true, content: true, messageId: true, createdAt: true, kind: true, expiresAt: true, refs: true },
     });
   }
 

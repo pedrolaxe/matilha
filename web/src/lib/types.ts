@@ -430,4 +430,11 @@ export interface AgentMemory {
   createdAt: string;
   /** Onde foi guardada; vazio = adicionada na tela. Memória de canal privado só aparece para quem está nele. */
   channel: { name: string | null; kind: string } | null;
+  /** FACT vale sempre; EVENT é o que aconteceu e vence em `expiresAt` (30 dias). */
+  kind: "FACT" | "EVENT";
+  expiresAt: string | null;
+  /** Evento que passou do prazo: não vai mais ao prompt. */
+  expired?: boolean;
+  /** Tarefas citadas e o status de quando foi guardada. */
+  refs: { key: string; status: string }[] | null;
 }
