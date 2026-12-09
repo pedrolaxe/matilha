@@ -438,3 +438,56 @@ export interface AgentMemory {
   /** Tarefas citadas e o status de quando foi guardada. */
   refs: { key: string; status: string }[] | null;
 }
+
+/** Caso de avaliação: uma resposta real do agente congelada (com o que as ferramentas devolveram). */
+export interface EvalCase {
+  id: string;
+  name: string;
+  sourceRunId: string | null;
+  reference: string;
+  mustInclude: string[];
+  mustNotInclude: string[];
+  /** Consultas gravadas no caso (nomes das ferramentas). */
+  tools: string[];
+  createdAt: string;
+}
+
+export interface EvalCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  /** "warn" só avisa; não derruba o caso. */
+  severity: "fail" | "warn";
+  detail?: string;
+}
+
+export interface EvalCaseResult {
+  caseId: string;
+  name: string;
+  passed: boolean;
+  answer: string;
+  calls: { name: string; arguments: string; match: "exact" | "name" | "simulated" | "none" }[];
+  checks: EvalCheck[];
+  costUsd: number;
+}
+
+export interface EvalRun {
+  id: string;
+  status: "QUEUED" | "RUNNING" | "DONE" | "ERROR";
+  /** Hash curto da configuração avaliada (modelo, instruções, ferramentas…). */
+  version: string;
+  config: { model: string; temperature: number; maxTokens: number; tools: string[]; systemPrompt: string };
+  total: number;
+  done: number;
+  passed: number;
+  costUsd: string | number;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface EvalRunDetail extends EvalRun {
+  results: EvalCaseResult[];
+  /** Rodada terminada anterior, para marcar o que piorou. */
+  previous: { id: string; version: string; passed: Record<string, boolean> } | null;
+}

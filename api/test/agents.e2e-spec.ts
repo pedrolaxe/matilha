@@ -9,6 +9,7 @@ import { io, type Socket } from 'socket.io-client';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { LlmClient, type ChatChunk, type ChatRequest } from './../src/llm/llm-client.js';
+import { LlmConfigService } from './../src/llm/llm-config.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
 // Fase 3: agentes. O LLM é falso (responde conforme o @slug do agente no prompt),
@@ -151,6 +152,8 @@ describe('Agentes (e2e)', () => {
   afterAll(async () => {
     sockets.forEach((s) => s.disconnect());
     scripts.clear();
+    await prisma.evalRun.deleteMany({ where: { tenantId: ids.tenant, createdAt: { gte: startedAt } } });
+    await prisma.evalCase.deleteMany({ where: { tenantId: ids.tenant, createdAt: { gte: startedAt } } });
     await prisma.agentRun.deleteMany({
       where: { tenantId: ids.tenant, createdAt: { gte: startedAt }, OR: [{ channelId: { in: channels } }, { agentId: { in: agents } }] },
     });
@@ -298,6 +301,57 @@ describe('Agentes (e2e)', () => {
     const call = llm.calls.findLast((c) => c.messages.at(-1)?.content.includes('e agora?'))!;
     expect(call.messages[0].content).toContain(`Resumo do que foi conversado antes das mensagens abaixo`);
     expect(call.messages[0].content).toContain(summary!.content);
+  });
+
+  it('avaliação: resposta vira caso, a rodada repete com a configuração atual e marca o que mudou', async () => {
+    const channelId = await privateChannel();
+    scripts.set('po-ia', () => 'A NOW-843 está pronta.');
+    const trigger = await as('pedro').post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> como está a NOW-843?` }).expect(201);
+    let run = null;
+    for (let i = 0; i < 50 && !run; i++) {
+      run = await prisma.agentRun.findFirst({ where: { triggerMessageId: trigger.body.id, status: 'DONE' } });
+      if (!run) await sleep(100);
+    }
+    if (!run) throw new Error('o agente não respondeu');
+    expect(run.trace).toMatchObject({ input: { history: [{ content: expect.stringContaining('NOW-843') }] }, toolCalls: [] });
+
+    // Só admin salva; a resposta de pessoa não vira caso.
+    await as('ana').post(`/messages/${run.messageId}/eval-case`, {}).expect(403);
+    await as('pedro').post(`/messages/${trigger.body.id}/eval-case`, {}).expect(404);
+    const saved = await as('pedro').post(`/messages/${run.messageId}/eval-case`, {}).expect(201);
+    expect(saved.body).toMatchObject({ name: 'como está a NOW-843?', reference: 'A NOW-843 está pronta.' });
+    expect((await as('ana').get(`/agents/${ids['po-ia']}/eval-cases`).expect(200)).body).toHaveLength(1);
+
+    async function evaluate() {
+      const started = await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(201);
+      await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(409); // uma por vez
+      for (let i = 0; i < 50; i++) {
+        const r = await as('pedro').get(`/eval-runs/${started.body.id}`).expect(200);
+        if (r.body.status === 'DONE' || r.body.status === 'ERROR') return r.body;
+        await sleep(100);
+      }
+      throw new Error('avaliação não terminou');
+    }
+
+    // Agora o agente inventa uma chave: o caso falha nessa checagem.
+    scripts.set('po-ia', () => 'A NOW-843 está pronta, junto com a NOW-999.');
+    const first = await evaluate();
+    expect(first).toMatchObject({ status: 'DONE', total: 1, done: 1, passed: 0, previous: null });
+    expect(first.results[0].checks).toContainEqual(expect.objectContaining({ id: 'invented_keys', ok: false, detail: 'Citou sem ter visto: NOW-999' }));
+    expect(Number(first.costUsd)).toBeCloseTo(0.0012);
+    // O prompt foi remontado a partir do caso: a mesma pergunta no fim.
+    expect(llm.calls.at(-1)!.messages.at(-1)!.content).toMatch(/como está a NOW-843\?$/);
+
+    // Regra do caso e nova versão do agente: passa, e a rodada anterior fica como comparação.
+    await as('pedro').patch(`/eval-cases/${saved.body.id}`, { mustInclude: ['pronta'] }).expect(200);
+    scripts.set('po-ia', () => 'A NOW-843 está pronta.');
+    const second = await evaluate();
+    expect(second).toMatchObject({ passed: 1, previous: { id: first.id, passed: { [saved.body.id]: false } } });
+    expect((await as('pedro').get(`/agents/${ids['po-ia']}/eval-runs`).expect(200)).body.map((r: { id: string }) => r.id)).toEqual([second.id, first.id]);
+
+    // O custo das avaliações conta no orçamento.
+    const spent = await app.get(LlmConfigService).spentThisMonth(ids.tenant);
+    expect(spent).toBeGreaterThanOrEqual(0.0024);
   });
 
   it('agente → agente: a menção na resposta aciona o outro, e a cadeia para na profundidade 5', async () => {

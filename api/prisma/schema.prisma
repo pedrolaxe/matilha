@@ -59,6 +59,8 @@ model Tenant {
   agentTriggers         AgentTrigger[]
   agentMemories         AgentMemory[]
   conversationSummaries ConversationSummary[]
+  evalCases             EvalCase[]
+  evalRuns              EvalRun[]
   tasks                 Task[]
   approvals             ToolApproval[]
   notifications         Notification[]
@@ -166,6 +168,8 @@ model Agent {
   routines       AgentRoutine[]
   triggers       AgentTrigger[]
   memories       AgentMemory[]
+  evalCases      EvalCase[]
+  evalRuns       EvalRun[]
 
   @@unique([tenantId, slug])
 }
@@ -187,6 +191,8 @@ model AgentRun {
   costUsd          Decimal        @default(0) @db.Decimal(12, 6)
   status           AgentRunStatus @default(QUEUED)
   error            String?
+  /// O que entrou no prompt e cada chamada de ferramenta com o resultado: vira caso de avaliação (EvalCase).
+  trace            Json?
   createdAt        DateTime       @default(now())
   finishedAt       DateTime?
 
@@ -574,4 +580,67 @@ model ConversationSummary {
 enum MemoryKind {
   FACT
   EVENT
+}
+
+// ───────────── Avaliação dos agentes ─────────────
+
+/// Caso de avaliação: uma resposta real congelada (o que entrou no prompt, o que as
+/// ferramentas devolveram e a resposta de referência). Rodar de novo usa as instruções e o
+/// modelo atuais do agente, com as ferramentas respondendo o que foi gravado.
+model EvalCase {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  agentId        String   @db.Uuid
+  name           String
+  sourceRunId    String?  @db.Uuid
+  /// { where, history, summary, memories, followUp }
+  input          Json
+  /// [{ name, arguments, result }]
+  toolCalls      Json
+  reference      String
+  mustInclude    String[] @default([])
+  mustNotInclude String[] @default([])
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, createdAt])
+  @@index([tenantId])
+}
+
+/// Uma rodada de todos os casos de um agente com a configuração dele naquele momento.
+model EvalRun {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @db.Uuid
+  agentId     String        @db.Uuid
+  status      EvalRunStatus @default(QUEUED)
+  /// Configuração avaliada: { model, temperature, maxTokens, tools, systemPrompt }.
+  config      Json
+  /// Hash curto da configuração: rodadas com o mesmo valor avaliaram a mesma versão.
+  version     String
+  total       Int           @default(0)
+  done        Int           @default(0)
+  passed      Int           @default(0)
+  costUsd     Decimal       @default(0) @db.Decimal(12, 6)
+  /// [{ caseId, name, passed, answer, calls, checks, costUsd }]
+  results     Json          @default("[]")
+  error       String?
+  createdById String?       @db.Uuid
+  createdAt   DateTime      @default(now())
+  finishedAt  DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+enum EvalRunStatus {
+  QUEUED
+  RUNNING
+  DONE
+  ERROR
 }

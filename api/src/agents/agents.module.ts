@@ -1,3 +1,5 @@
+import { EvalsController } from './evals/evals.controller.js';
+import { EVAL_QUEUE, EvalRunnerProcessor, EvalsService } from './evals/evals.service.js';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ChannelsModule } from '../channels/channels.module.js';
@@ -17,8 +19,8 @@ import { AgentsService } from './agents.service.js';
 import { ConversationSummaryProcessor, ConversationSummaryService, SUMMARY_QUEUE } from './conversation-summary.service.js';
 
 @Module({
-  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE }, { name: ROUTINE_QUEUE }, { name: SUMMARY_QUEUE })],
-  controllers: [AgentsController, AgentRunsController, AutomationController, HooksController],
-  providers: [AgentsService, AgentSuggestionsService, AgentAutomationService, AutomationService, RoutinesProcessor, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor, ConversationSummaryService, ConversationSummaryProcessor],
+  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE }, { name: ROUTINE_QUEUE }, { name: SUMMARY_QUEUE }, { name: EVAL_QUEUE })],
+  controllers: [AgentsController, AgentRunsController, AutomationController, HooksController, EvalsController],
+  providers: [AgentsService, AgentSuggestionsService, AgentAutomationService, AutomationService, RoutinesProcessor, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor, ConversationSummaryService, ConversationSummaryProcessor, EvalsService, EvalRunnerProcessor],
 })
 export class AgentsModule {}

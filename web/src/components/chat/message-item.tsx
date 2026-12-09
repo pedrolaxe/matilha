@@ -2,7 +2,7 @@
 
 import { memo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CircleAlertIcon, MessageSquareTextIcon, PencilIcon, SmilePlusIcon, SquareIcon, TrashIcon } from "lucide-react";
+import { CircleAlertIcon, FlaskConicalIcon, MessageSquareTextIcon, PencilIcon, SmilePlusIcon, SquareIcon, TrashIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,15 @@ export const MessageItem = memo(function MessageItem({
   const confirm = useConfirm();
   const directory = useDirectory();
   const [editing, setEditing] = useState(false);
+  // Resposta de agente vira caso de avaliação dele (aba Avaliações, no painel de automação do agente).
+  const saveCase = useMutation({
+    mutationFn: () => call<{ name: string }>(`/messages/${message.id}/eval-case`, { method: "POST", body: {} }),
+    onSuccess: (c) => {
+      toast.success(`Caso salvo na avaliação de ${message.agent?.name ?? "agente"}`, { description: c.name });
+      void queryClient.invalidateQueries({ queryKey: ["tenant", slug, "eval-cases", message.agent?.id] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   const isMine = message.user?.id === me.user.id;
   const agent = message.agent;
@@ -274,6 +283,11 @@ export const MessageItem = memo(function MessageItem({
           {!inThread && onOpenThread && (
             <ActionButton label="Responder na thread" onClick={() => onOpenThread(message.id)}>
               <MessageSquareTextIcon />
+            </ActionButton>
+          )}
+          {isAdmin && message.authorType === "AGENT" && message.status === "DONE" && (
+            <ActionButton label="Salvar como caso de avaliação" onClick={() => saveCase.mutate()}>
+              <FlaskConicalIcon />
             </ActionButton>
           )}
           {isMine && (

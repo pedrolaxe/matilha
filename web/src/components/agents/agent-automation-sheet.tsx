@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BrainIcon, ClockIcon, PlayIcon, PlusIcon, RefreshCwIcon, TrashIcon, ZapIcon } from "lucide-react";
+import { BrainIcon, ClockIcon, FlaskConicalIcon, PlayIcon, PlusIcon, RefreshCwIcon, TrashIcon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,9 +23,10 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { CopyLink } from "@/components/copy-link";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { API_URL } from "@/lib/api";
+import { AgentEvals } from "./agent-evals";
 import type { Agent, AgentMemory, AgentRoutine, AgentTrigger, Sidebar } from "@/lib/types";
 
-type Tab = "routines" | "triggers" | "memory";
+type Tab = "routines" | "triggers" | "memory" | "evals";
 
 const DAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const SOURCE_LABEL: Record<AgentTrigger["source"], string> = { sentry: "Sentry", "azure-devops": "Azure DevOps", generic: "JSON genérico" };
@@ -49,11 +50,11 @@ export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Age
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 sm:max-w-xl">
+      <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-2xl">
         <SheetHeader className="border-b">
           <SheetTitle>Automação de {agent.name}</SheetTitle>
-          <SheetDescription>O que o agente faz sozinho: no horário, quando um sistema avisa, e o que ele lembra.</SheetDescription>
-          <ToggleGroup variant="outline" size="sm" className="mt-2" value={[tab]} onValueChange={(v) => v[0] && setTab(v[0] as Tab)}>
+          <SheetDescription>O que o agente faz sozinho (no horário, quando um sistema avisa), o que ele lembra e como ele se sai nos casos de avaliação.</SheetDescription>
+          <ToggleGroup variant="outline" size="sm" className="mt-2 flex-wrap" value={[tab]} onValueChange={(v) => v[0] && setTab(v[0] as Tab)}>
             <ToggleGroupItem value="routines">
               <ClockIcon />
               Rotinas
@@ -68,12 +69,17 @@ export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Age
               <BrainIcon />
               Memória
             </ToggleGroupItem>
+            <ToggleGroupItem value="evals">
+              <FlaskConicalIcon />
+              Avaliações
+            </ToggleGroupItem>
           </ToggleGroup>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           {tab === "routines" && <Routines agent={agent} />}
           {tab === "triggers" && isAdmin && <Triggers agent={agent} />}
           {tab === "memory" && <Memory agent={agent} />}
+          {tab === "evals" && <AgentEvals agent={agent} />}
         </div>
       </SheetContent>
     </Sheet>

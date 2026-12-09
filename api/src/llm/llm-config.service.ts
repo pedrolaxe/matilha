@@ -136,11 +136,13 @@ export class LlmConfigService {
   }
 
   async spentThisMonth(tenantId: string) {
-    const agg = await this.prisma.agentRun.aggregate({
-      where: { tenantId, createdAt: { gte: startOfMonth() } },
-      _sum: { costUsd: true },
-    });
-    return Number(agg._sum.costUsd ?? 0);
+    // Respostas dos agentes e rodadas de avaliação contam no mesmo orçamento.
+    const where = { tenantId, createdAt: { gte: startOfMonth() } };
+    const [runs, evals] = await Promise.all([
+      this.prisma.agentRun.aggregate({ where, _sum: { costUsd: true } }),
+      this.prisma.evalRun.aggregate({ where, _sum: { costUsd: true } }),
+    ]);
+    return Number(runs._sum.costUsd ?? 0) + Number(evals._sum.costUsd ?? 0);
   }
 
   /** Modelos do OpenRouter, com cache de 1 h no Redis. */

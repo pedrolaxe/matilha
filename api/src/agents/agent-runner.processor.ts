@@ -1,3 +1,4 @@
+import { TRACE_RESULT_CHARS, type RunTrace, type TraceInput } from './evals/eval-trace.js';
 import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
@@ -17,16 +18,16 @@ const DELTA_EVERY_MS = 100;
 
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
-const MAX_TOOL_ROUNDS = 6;
+export const MAX_TOOL_ROUNDS = 6;
 /** Fatos da memória do agente que entram no prompt (os mais novos). */
 const MEMORIES_IN_PROMPT = 40;
 /** Rodadas extras quando a resposta é cortada pelo max_tokens. */
-const MAX_CONTINUATIONS = 2;
-const CONTINUE_PROMPT = 'Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.';
-const FINAL_NUDGE =
+export const MAX_CONTINUATIONS = 2;
+export const CONTINUE_PROMPT = 'Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.';
+export const FINAL_NUDGE =
   'Você já usou todas as consultas que cabem nesta resposta. Responda agora com o que já tem e diga o que ficou faltando, sem chamar mais ferramentas.';
 /** Entre o texto de uma rodada e o da seguinte. */
-const SEPARATOR = '\n\n';
+export const SEPARATOR = '\n\n';
 /** Mensagem em STREAMING mais velha que isso ao subir a API ficou órfã de uma execução que caiu. */
 const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 
@@ -131,17 +132,16 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     });
     // Tarefa citada que mudou de status desde que o agente guardou: vai marcada.
     const stale = await this.tools.staleNotes(run.tenantId, memories);
-    const prompt = buildPrompt({
-      agent: run.agent,
-      tenantName: run.tenant.name,
-      companyContext: llm.agentContext,
-      memories: memories.map(({ refs: _refs, ...m }) => ({ ...m, stale: stale.get(m.id) ?? null })),
+    // O que muda de uma conversa para outra; vai gravado na execução para virar caso de avaliação.
+    const input: TraceInput = {
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
-      directory,
       history: window.messages,
       summary: await this.summaries.current(channel.id, scope),
+      memories: memories.map(({ refs: _refs, ...m }) => ({ ...m, stale: stale.get(m.id) ?? null })),
       followUp,
-    });
+    };
+    const trace: RunTrace = { input, toolCalls: [] };
+    const prompt = buildPrompt({ agent: run.agent, tenantName: run.tenant.name, companyContext: llm.agentContext, directory, ...input });
 
     const model = run.agent.model || llm.defaultModel;
     const message = await this.messages.start({ ...place, parentId });
@@ -244,7 +244,9 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
             const bound = box.tools.get(call.name);
             this.messages.delta(message, text, activityLabel(call.name, bound?.integrationName ?? 'sistema'));
             if (bound?.tool.requiresApproval) approvals++;
-            conversation.push({ role: 'tool', tool_call_id: call.id, content: await this.tools.execute(box, call, toolCtx) });
+            const result = await this.tools.execute(box, call, toolCtx);
+            trace.toolCalls.push({ name: call.name, arguments: call.arguments, result: result.slice(0, TRACE_RESULT_CHARS) });
+            conversation.push({ role: 'tool', tool_call_id: call.id, content: result });
           }
           continue;
         }
@@ -300,7 +302,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     // Quem não pode chamar outros agentes também não os aciona por acidente.
     const mentions = run.agent.canMentionAgents ? linked.mentions : linked.mentions.filter((m) => m.type === 'user');
     const dto = await this.messages.finish(handle, linked.content, 'DONE', mentions);
-    await finishRun({ status: 'DONE', ...usageData });
+    await finishRun({ status: 'DONE', ...usageData, trace: trace as unknown as Prisma.InputJsonValue });
 
     // Tem conversa antes da janela: atualiza o resumo dela (em segundo plano, com o modelo padrão).
     if (window.olderBefore) {

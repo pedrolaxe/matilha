@@ -45,7 +45,7 @@ export function TaskSheet({ task, editable, onClose }: { task: Task; editable: b
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="flex w-full flex-col sm:max-w-lg">
+      <SheetContent className="flex w-full flex-col data-[side=right]:sm:max-w-lg">
         <SheetHeader>
           <SheetDescription className="flex items-center gap-2">
             {current.key && <code>{current.key}</code>}
