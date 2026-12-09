@@ -320,7 +320,9 @@ describe('Agentes (e2e)', () => {
     await as('pedro').post(`/messages/${trigger.body.id}/eval-case`, {}).expect(404);
     const saved = await as('pedro').post(`/messages/${run.messageId}/eval-case`, {}).expect(201);
     expect(saved.body).toMatchObject({ name: 'como está a NOW-843?', reference: 'A NOW-843 está pronta.' });
-    expect((await as('ana').get(`/agents/${ids['po-ia']}/eval-cases`).expect(200)).body).toHaveLength(1);
+    expect((await as('pedro').get(`/agents/${ids['po-ia']}/eval-cases`).expect(200)).body).toHaveLength(1);
+    // O canal é privado e a Ana não está nele: o caso (com a conversa) não aparece para ela.
+    expect((await as('ana').get(`/agents/${ids['po-ia']}/eval-cases`).expect(200)).body).toHaveLength(0);
 
     async function evaluate() {
       const started = await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(201);
@@ -348,6 +350,19 @@ describe('Agentes (e2e)', () => {
     const second = await evaluate();
     expect(second).toMatchObject({ passed: 1, previous: { id: first.id, passed: { [saved.body.id]: false } } });
     expect((await as('pedro').get(`/agents/${ids['po-ia']}/eval-runs`).expect(200)).body.map((r: { id: string }) => r.id)).toEqual([second.id, first.id]);
+
+    // Nem admin de fora do canal salva a resposta, mexe no caso ou vê o resultado dele.
+    const ana = await prisma.user.findUniqueOrThrow({ where: { email: 'ana.po@agent-central.local' }, select: { id: true } });
+    const membership = { tenantId_userId: { tenantId: ids.tenant, userId: ana.id } };
+    await prisma.membership.update({ where: membership, data: { role: 'ADMIN' } });
+    try {
+      await as('ana').post(`/messages/${run.messageId}/eval-case`, {}).expect(404);
+      await as('ana').patch(`/eval-cases/${saved.body.id}`, { mustInclude: [] }).expect(404);
+      const seen = await as('ana').get(`/eval-runs/${second.id}`).expect(200);
+      expect(seen.body).toMatchObject({ passed: 1, results: [], previous: { passed: {} } });
+    } finally {
+      await prisma.membership.update({ where: membership, data: { role: 'MEMBER' } });
+    }
 
     // O custo das avaliações conta no orçamento.
     const spent = await app.get(LlmConfigService).spentThisMonth(ids.tenant);

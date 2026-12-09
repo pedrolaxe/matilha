@@ -97,11 +97,18 @@ export class EvalsService {
 
   async saveCase(messageId: string, name?: string) {
     const { tenantId, userId } = this.tenant.require();
-    const run = await this.db.client.agentRun.findFirst({
-      where: { messageId, status: 'DONE' },
-      select: { id: true, agentId: true, trace: true, triggerMessageId: true },
+    // Só resposta de canal que a pessoa lê (público ou do qual é membro): o caso copia a conversa.
+    const visible = await this.db.client.message.findFirst({
+      where: { id: messageId, channel: { archivedAt: null, ...this.visibleChannel() } },
+      select: { channelId: true },
     });
-    if (!run) throw new NotFoundException('Esta mensagem não é uma resposta terminada de agente.');
+    const run = visible
+      ? await this.db.client.agentRun.findFirst({
+          where: { messageId, status: 'DONE' },
+          select: { id: true, agentId: true, trace: true, triggerMessageId: true },
+        })
+      : null;
+    if (!visible || !run) throw new NotFoundException('Esta mensagem não é uma resposta terminada de agente.');
     if (!run.trace) {
       throw new BadRequestException('Esta resposta é de antes da gravação das execuções. Peça de novo ao agente e salve a resposta nova.');
     }
@@ -118,6 +125,7 @@ export class EvalsService {
         agentId: run.agentId,
         name: name?.trim() || caseName(trigger?.content),
         sourceRunId: run.id,
+        channelId: visible.channelId,
         input: trace.input as unknown as Prisma.InputJsonValue,
         toolCalls: trace.toolCalls as unknown as Prisma.InputJsonValue,
         reference: message?.content ?? '',
@@ -129,7 +137,11 @@ export class EvalsService {
 
   async listCases(agentId: string) {
     await this.agent(agentId);
-    const cases = await this.db.client.evalCase.findMany({ where: { agentId }, select: caseSelect, orderBy: { createdAt: 'asc' } });
+    const cases = await this.db.client.evalCase.findMany({
+      where: { agentId, channel: this.visibleChannel() },
+      select: caseSelect,
+      orderBy: { createdAt: 'asc' },
+    });
     // Para a tela, só os nomes das consultas gravadas (os resultados podem ser grandes).
     return cases.map(({ toolCalls, ...c }) => ({ ...c, tools: (toolCalls as unknown as TraceToolCall[]).map((t) => t.name) }));
   }
@@ -178,14 +190,26 @@ export class EvalsService {
       select: { id: true, version: true, results: true },
       orderBy: { createdAt: 'desc' },
     });
+    // Resultado traz a resposta do agente: só os dos casos que a pessoa vê (caso de canal privado ou DM fica de fora).
+    const visible = new Set(
+      (await this.db.client.evalCase.findMany({ where: { agentId: run.agentId, channel: this.visibleChannel() }, select: { id: true } })).map((c) => c.id),
+    );
+    const shown = (results: unknown) => (results as EvalCaseResult[]).filter((r) => visible.has(r.caseId));
     return {
       ...run,
+      results: shown(run.results),
       previous: previous && {
         id: previous.id,
         version: previous.version,
-        passed: Object.fromEntries((previous.results as unknown as EvalCaseResult[]).map((r) => [r.caseId, r.passed])),
+        passed: Object.fromEntries(shown(previous.results).map((r) => [r.caseId, r.passed])),
       },
     };
+  }
+
+  /** Canal público ou do qual a pessoa é membro. */
+  private visibleChannel() {
+    const { userId } = this.tenant.require();
+    return { OR: [{ kind: 'PUBLIC' as const }, { members: { some: { userId } } }] };
   }
 
   private async agent(id: string) {
@@ -198,7 +222,7 @@ export class EvalsService {
   }
 
   private async caseOrThrow(id: string) {
-    const c = await this.db.client.evalCase.findFirst({ where: { id }, select: { id: true } });
+    const c = await this.db.client.evalCase.findFirst({ where: { id, channel: this.visibleChannel() }, select: { id: true } });
     if (!c) throw new NotFoundException('Caso não encontrado');
   }
 }

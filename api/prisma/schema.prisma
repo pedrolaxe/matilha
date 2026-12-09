@@ -275,6 +275,7 @@ model Channel {
   agentTriggers AgentTrigger[]
   agentMemories AgentMemory[]
   summaries     ConversationSummary[]
+  evalCases     EvalCase[]
 
   @@unique([tenantId, name])
   @@unique([tenantId, dmKey])
@@ -593,6 +594,8 @@ model EvalCase {
   agentId        String   @db.Uuid
   name           String
   sourceRunId    String?  @db.Uuid
+  /// Canal da conversa de origem: caso de canal privado ou DM só aparece para quem está nele.
+  channelId      String   @db.Uuid
   /// { where, history, summary, memories, followUp }
   input          Json
   /// [{ name, arguments, result }]
@@ -603,11 +606,13 @@ model EvalCase {
   createdById    String?  @db.Uuid
   createdAt      DateTime @default(now())
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@index([agentId, createdAt])
   @@index([tenantId])
+  @@index([channelId])
 }
 
 /// Uma rodada de todos os casos de um agente com a configuração dele naquele momento.
