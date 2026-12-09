@@ -365,6 +365,8 @@ model LlmConfig {
   monthlyBudgetUsd Decimal? @db.Decimal(10, 2)
   /// Contexto da empresa que entra no prompt de todos os agentes (repos, convenções, glossário). Só da empresa.
   agentContext     String?
+  /// Modelo do juiz das avaliações (null = sem juiz). Só da empresa; o ideal é de outra família que a dos agentes.
+  judgeModel       String?
   updatedAt        DateTime @updatedAt
 
   tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -603,6 +605,8 @@ model EvalCase {
   reference      String
   mustInclude    String[] @default([])
   mustNotInclude String[] @default([])
+  /// Critérios em texto livre que o juiz confere (um por linha). Vazio = só a comparação com a referência.
+  rubric         String?
   createdById    String?  @db.Uuid
   createdAt      DateTime @default(now())
 

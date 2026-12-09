@@ -29,8 +29,9 @@ export interface ChatRequest {
   /**
    * false = sem raciocínio. Para tarefas curtas com teto baixo (resumo, sugestões): modelos
    * que raciocinam (ex.: DeepSeek V4.1) gastam o max_tokens pensando e voltam sem texto.
+   * 'low' = raciocínio curto, para modelo que não aceita desligar (ex.: Gemini 3.7 Flash).
    */
-  reasoning?: false;
+  reasoning?: false | 'low';
 }
 
 export interface ChatUsage {
@@ -126,6 +127,7 @@ export class OpenRouterClient extends LlmClient {
         usage: { include: true },
         ...(req.tools?.length && { tools: req.tools }),
         ...(req.reasoning === false && { reasoning: { enabled: false } }),
+        ...(req.reasoning === 'low' && { reasoning: { effort: 'low' } }),
       }),
     });
     if (!res.ok || !res.body) throw new LlmError(await errorMessage(res));

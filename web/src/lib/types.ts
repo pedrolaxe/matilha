@@ -252,6 +252,8 @@ export interface LlmSettings {
   spentThisMonthUsd: number;
   /** Contexto da empresa que entra no prompt de todos os agentes. */
   agentContext: string | null;
+  /** Modelo do juiz das avaliações (null = sem juiz). */
+  judgeModel: string | null;
 }
 
 export interface PlatformLlmSettings {
@@ -447,6 +449,8 @@ export interface EvalCase {
   reference: string;
   mustInclude: string[];
   mustNotInclude: string[];
+  /** Critérios do juiz, um por linha. */
+  rubric: string | null;
   /** Consultas gravadas no caso (nomes das ferramentas). */
   tools: string[];
   createdAt: string;
@@ -469,6 +473,23 @@ export interface EvalCaseResult {
   calls: { name: string; arguments: string; match: "exact" | "name" | "simulated" | "none" }[];
   checks: EvalCheck[];
   costUsd: number;
+  judge?: JudgeVerdict;
+  /** Se um admin concorda com o juiz neste caso. */
+  human?: "agree" | "disagree";
+}
+
+export interface JudgeVerdict {
+  model: string;
+  comparison: "melhor" | "igual" | "pior";
+  score: number;
+  criteria: { criterion: string; ok: boolean; reason: string }[];
+  reason: string;
+}
+
+export interface EvalRunList {
+  runs: EvalRun[];
+  /** Marcações dos admins sobre o juiz, em todas as rodadas listadas. */
+  judgeAgreement: { agree: number; disagree: number };
 }
 
 export interface EvalRun {
@@ -476,7 +497,7 @@ export interface EvalRun {
   status: "QUEUED" | "RUNNING" | "DONE" | "ERROR";
   /** Hash curto da configuração avaliada (modelo, instruções, ferramentas…). */
   version: string;
-  config: { model: string; temperature: number; maxTokens: number; tools: string[]; systemPrompt: string };
+  config: { model: string; temperature: number; maxTokens: number; tools: string[]; systemPrompt: string; judgeModel?: string | null };
   total: number;
   done: number;
   passed: number;

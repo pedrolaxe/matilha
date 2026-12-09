@@ -25,7 +25,8 @@ class FakeLlm extends LlmClient {
   readonly calls: ChatRequest[] = [];
   async *stream(req: ChatRequest, signal: AbortSignal): AsyncIterable<ChatChunk> {
     this.calls.push(req);
-    const slug = /\(@([a-z0-9-]+)\)/.exec(req.messages[0].content)?.[1] ?? '';
+    // O juiz das avaliações não tem @slug no prompt: vai pelo modelo.
+    const slug = req.model.startsWith('judge/') ? 'judge' : (/\(@([a-z0-9-]+)\)/.exec(req.messages[0].content)?.[1] ?? '');
     const text = (scripts.get(slug) ?? (() => `Resposta de @${slug}`))(req);
     for (const word of text.split(/(?<= )/)) {
       if (slowMs) await sleep(slowMs, undefined, { signal });
@@ -324,9 +325,15 @@ describe('Agentes (e2e)', () => {
     // O canal é privado e a Ana não está nele: o caso (com a conversa) não aparece para ela.
     expect((await as('ana').get(`/agents/${ids['po-ia']}/eval-cases`).expect(200)).body).toHaveLength(0);
 
+    // Uma por agente de cada vez (rodada na fila criada direto, para não depender do tempo).
+    const queued = await prisma.evalRun.create({
+      data: { tenantId: ids.tenant, agentId: ids['po-ia'], status: 'QUEUED', config: {}, version: 'x', total: 1 },
+    });
+    await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(409);
+    await prisma.evalRun.delete({ where: { id: queued.id } });
+
     async function evaluate() {
       const started = await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(201);
-      await as('pedro').post(`/agents/${ids['po-ia']}/eval-runs`).expect(409); // uma por vez
       for (let i = 0; i < 50; i++) {
         const r = await as('pedro').get(`/eval-runs/${started.body.id}`).expect(200);
         if (r.body.status === 'DONE' || r.body.status === 'ERROR') return r.body;
@@ -349,7 +356,7 @@ describe('Agentes (e2e)', () => {
     scripts.set('po-ia', () => 'A NOW-843 está pronta.');
     const second = await evaluate();
     expect(second).toMatchObject({ passed: 1, previous: { id: first.id, passed: { [saved.body.id]: false } } });
-    expect((await as('pedro').get(`/agents/${ids['po-ia']}/eval-runs`).expect(200)).body.map((r: { id: string }) => r.id)).toEqual([second.id, first.id]);
+    expect((await as('pedro').get(`/agents/${ids['po-ia']}/eval-runs`).expect(200)).body.runs.map((r: { id: string }) => r.id)).toEqual([second.id, first.id]);
 
     // Nem admin de fora do canal salva a resposta, mexe no caso ou vê o resultado dele.
     const ana = await prisma.user.findUniqueOrThrow({ where: { email: 'ana.po@agent-central.local' }, select: { id: true } });
@@ -364,10 +371,41 @@ describe('Agentes (e2e)', () => {
       await prisma.membership.update({ where: membership, data: { role: 'MEMBER' } });
     }
 
+    // Juiz: outro modelo compara com a referência e confere os critérios do caso.
+    await as('pedro').put('/agents/settings', { judgeModel: 'judge/model' }).expect(200);
+    await as('pedro').patch(`/eval-cases/${saved.body.id}`, { rubric: '- cita a chave\n- diz o status' }).expect(200);
+    scripts.set('judge', () => '{"comparacao":"pior","nota":2,"criterios":[{"criterio":"","ok":true,"motivo":"cita"}],"motivo":"perdeu o status"}');
+    const judged = await evaluate();
+    const judgeCall = llm.calls.findLast((c) => c.model === 'judge/model')!;
+    expect(judgeCall.messages[1].content).toContain('<referencia>\nA NOW-843 está pronta.\n</referencia>');
+    expect(judged).toMatchObject({ passed: 0, config: { judgeModel: 'judge/model' } });
+    expect(Number(judged.costUsd)).toBeCloseTo(0.0024); // agente + juiz
+    expect(judged.results[0]).toMatchObject({
+      judge: {
+        comparison: 'pior',
+        score: 2,
+        criteria: [
+          { criterion: 'cita a chave', ok: true },
+          { criterion: 'diz o status', ok: false },
+        ],
+      },
+    });
+    expect(judged.results[0].checks).toContainEqual(
+      expect.objectContaining({ id: 'judge', ok: false, detail: 'Pior que a referência: perdeu o status · Não atendeu: diz o status' }),
+    );
+
+    // Calibração: admin marca se concorda com o juiz; membro não marca.
+    await as('ana').patch(`/eval-runs/${judged.id}/results/${saved.body.id}`, { human: 'agree' }).expect(403);
+    await as('pedro').patch(`/eval-runs/${judged.id}/results/${saved.body.id}`, { human: 'disagree' }).expect(200);
+    await as('pedro').patch(`/eval-runs/${first.id}/results/${saved.body.id}`, { human: 'agree' }).expect(400); // sem juiz
+    const listed = await as('pedro').get(`/agents/${ids['po-ia']}/eval-runs`).expect(200);
+    expect(listed.body.judgeAgreement).toEqual({ agree: 0, disagree: 1 });
+    expect((await as('pedro').get(`/eval-runs/${judged.id}`).expect(200)).body.results[0].human).toBe('disagree');
+
     // O custo das avaliações conta no orçamento.
     const spent = await app.get(LlmConfigService).spentThisMonth(ids.tenant);
     expect(spent).toBeGreaterThanOrEqual(0.0024);
-  });
+  }, 20_000);
 
   it('agente → agente: a menção na resposta aciona o outro, e a cadeia para na profundidade 5', async () => {
     const channelId = await privateChannel();

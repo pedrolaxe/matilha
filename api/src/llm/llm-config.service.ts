@@ -16,6 +16,8 @@ export interface LlmSettingsInput {
   monthlyBudgetUsd?: number | null;
   /** Só da empresa (a plataforma ignora). */
   agentContext?: string | null;
+  /** Só da empresa: modelo do juiz das avaliações. */
+  judgeModel?: string | null;
 }
 
 /** O que o runner precisa para chamar o modelo em nome de uma empresa. */
@@ -27,6 +29,8 @@ export interface ResolvedLlm {
   spentUsd: number;
   /** Contexto da empresa para o prompt de todos os agentes. */
   agentContext: string | null;
+  /** Modelo do juiz das avaliações (null = sem juiz). */
+  judgeModel: string | null;
 }
 
 /**
@@ -74,6 +78,7 @@ export class LlmConfigService {
       budgetUsd: budget === null ? null : Number(budget),
       spentUsd,
       agentContext: tenant?.agentContext?.trim() || null,
+      judgeModel: tenant?.judgeModel || null,
     };
   }
 
@@ -89,6 +94,7 @@ export class LlmConfigService {
       effectiveBudgetUsd: resolved.budgetUsd,
       spentThisMonthUsd: resolved.spentUsd,
       agentContext: row?.agentContext ?? null,
+      judgeModel: row?.judgeModel ?? null,
     };
   }
 
@@ -113,7 +119,7 @@ export class LlmConfigService {
 
   async updatePlatform(input: LlmSettingsInput) {
     const row = await this.platformRow();
-    const data = this.toData({ ...input, agentContext: undefined });
+    const data = this.toData({ ...input, agentContext: undefined, judgeModel: undefined });
     if (row) await this.prisma.llmConfig.update({ where: { id: row.id }, data });
     else await this.prisma.llmConfig.create({ data: { tenantId: null, ...data } });
     return this.platformSettings();
@@ -180,6 +186,7 @@ export class LlmConfigService {
         monthlyBudgetUsd: input.monthlyBudgetUsd === null ? null : new Prisma.Decimal(input.monthlyBudgetUsd),
       }),
       ...(input.agentContext !== undefined && { agentContext: input.agentContext?.trim() || null }),
+      ...(input.judgeModel !== undefined && { judgeModel: input.judgeModel || null }),
     };
   }
 }

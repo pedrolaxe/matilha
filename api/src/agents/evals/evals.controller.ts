@@ -5,7 +5,16 @@ import { EvalsService } from './evals.service.js';
 
 const texts = z.array(z.string().trim().min(1).max(200)).max(20);
 const saveSchema = z.object({ name: z.string().trim().max(120).optional() });
-const caseSchema = z.object({ name: z.string().trim().min(2).max(120), mustInclude: texts, mustNotInclude: texts }).partial();
+const caseSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120),
+    mustInclude: texts,
+    mustNotInclude: texts,
+    // Critérios do juiz, um por linha.
+    rubric: z.string().trim().max(2_000).nullable().transform((v) => v || null),
+  })
+  .partial();
+const markSchema = z.object({ human: z.enum(['agree', 'disagree']).nullable() });
 
 /** Avaliação dos agentes: casos e rodadas (admins criam e rodam; todos veem). */
 @TenantScoped()
@@ -51,5 +60,16 @@ export class EvalsController {
   @Get('eval-runs/:id')
   run(@Param('id', ParseUUIDPipe) id: string) {
     return this.evals.getRun(id);
+  }
+
+  /** Concordo / discordo do juiz num caso: é o que mostra se dá para confiar nele. */
+  @Patch('eval-runs/:id/results/:caseId')
+  @TenantRoles(...ADMIN_ROLES)
+  markJudge(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('caseId', ParseUUIDPipe) caseId: string,
+    @Body({ schema: markSchema }) body: z.infer<typeof markSchema>,
+  ) {
+    return this.evals.markJudge(id, caseId, body.human);
   }
 }

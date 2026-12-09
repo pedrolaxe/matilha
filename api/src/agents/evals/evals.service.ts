@@ -13,6 +13,7 @@ import { loadDirectory } from '../agent-directory.js';
 import { CONTINUE_PROMPT, FINAL_NUDGE, MAX_CONTINUATIONS, MAX_TOOL_ROUNDS, SEPARATOR } from '../agent-runner.processor.js';
 import { AgentToolsService } from '../agent-tools.service.js';
 import { casePassed, recordedAnswer, runChecks, type EvalCheck, type ReplayCall, type ReplayOutcome } from './eval-checks.js';
+import { JUDGE_MAX_TOKENS, judgeCheck, judgePrompt, parseVerdict, type JudgeVerdict } from './eval-judge.js';
 import { readInput, type RunTrace, type TraceToolCall } from './eval-trace.js';
 
 export const EVAL_QUEUE = 'agent-evals';
@@ -20,6 +21,10 @@ export const EVAL_QUEUE = 'agent-evals';
 export const MAX_EVAL_CASES = 50;
 /** Tempo máximo de cada caso (todas as rodadas do modelo). */
 const CASE_TIMEOUT_MS = 180_000;
+/** Tempo máximo do juiz em cada caso. */
+const JUDGE_TIMEOUT_MS = 90_000;
+
+export type HumanVerdict = 'agree' | 'disagree';
 
 export interface EvalJob {
   runId: string;
@@ -33,6 +38,10 @@ export interface EvalCaseResult {
   calls: ReplayCall[];
   checks: EvalCheck[];
   costUsd: number;
+  /** O que o juiz achou (só quando a empresa tem modelo de juiz). */
+  judge?: JudgeVerdict;
+  /** Se um admin concorda com o juiz neste caso: é o que calibra o juiz. */
+  human?: HumanVerdict;
 }
 
 const caseSelect = {
@@ -42,6 +51,7 @@ const caseSelect = {
   reference: true,
   mustInclude: true,
   mustNotInclude: true,
+  rubric: true,
   toolCalls: true,
   createdAt: true,
 } satisfies Prisma.EvalCaseSelect;
@@ -146,7 +156,7 @@ export class EvalsService {
     return cases.map(({ toolCalls, ...c }) => ({ ...c, tools: (toolCalls as unknown as TraceToolCall[]).map((t) => t.name) }));
   }
 
-  async updateCase(id: string, input: { name?: string; mustInclude?: string[]; mustNotInclude?: string[] }) {
+  async updateCase(id: string, input: { name?: string; mustInclude?: string[]; mustNotInclude?: string[]; rubric?: string | null }) {
     await this.caseOrThrow(id);
     const { toolCalls: _t, ...updated } = await this.db.client.evalCase.update({ where: { id }, data: input, select: caseSelect });
     return updated;
@@ -169,7 +179,8 @@ export class EvalsService {
     if (llm.budgetUsd !== null && llm.spentUsd >= llm.budgetUsd) throw new BadRequestException('O orçamento mensal de agentes desta empresa acabou.');
     const { config, version } = agentConfig(agent, llm.defaultModel);
     const run = await this.db.client.evalRun.create({
-      data: { tenantId, agentId, config: config as Prisma.InputJsonValue, version, total, createdById: userId },
+      // O juiz não muda a versão (ela é do agente), mas fica registrado na rodada.
+      data: { tenantId, agentId, config: { ...config, judgeModel: llm.judgeModel } as Prisma.InputJsonValue, version, total, createdById: userId },
       select: runSelect,
     });
     await this.queue.add('evaluate', { runId: run.id }, { jobId: run.id, removeOnComplete: true, removeOnFail: 50 });
@@ -178,7 +189,43 @@ export class EvalsService {
 
   async listRuns(agentId: string) {
     await this.agent(agentId);
-    return this.db.client.evalRun.findMany({ where: { agentId }, select: runSelect, orderBy: { createdAt: 'desc' }, take: 20 });
+    const [runs, visible] = await Promise.all([
+      this.db.client.evalRun.findMany({ where: { agentId }, select: { ...runSelect, results: true }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      this.visibleCases(agentId),
+    ]);
+    // Quanto o juiz bate com as marcações dos admins (só casos que a pessoa vê).
+    let agree = 0;
+    let disagree = 0;
+    const list = runs.map(({ results, ...run }) => {
+      for (const r of results as unknown as EvalCaseResult[]) {
+        if (!visible.has(r.caseId)) continue;
+        if (r.human === 'agree') agree++;
+        else if (r.human === 'disagree') disagree++;
+      }
+      return run;
+    });
+    return { runs: list, judgeAgreement: { agree, disagree } };
+  }
+
+  /** Admin diz se concorda com o juiz num caso da rodada (null tira a marcação). */
+  async markJudge(runId: string, caseId: string, human: HumanVerdict | null) {
+    const run = await this.db.client.evalRun.findFirst({ where: { id: runId }, select: { status: true, agentId: true, results: true } });
+    if (!run) throw new NotFoundException('Avaliação não encontrada');
+    if (run.status !== 'DONE') throw new ConflictException('Marque depois que a avaliação terminar.');
+    const visible = await this.visibleCases(run.agentId);
+    const results = run.results as unknown as EvalCaseResult[];
+    const target = results.find((r) => r.caseId === caseId);
+    if (!target || !visible.has(caseId)) throw new NotFoundException('Caso não encontrado nesta avaliação');
+    if (!target.judge) throw new BadRequestException('Este caso não passou pelo juiz.');
+    if (human) target.human = human;
+    else delete target.human;
+    await this.db.client.evalRun.update({ where: { id: runId }, data: { results: results as unknown as Prisma.InputJsonValue } });
+    return { caseId, human };
+  }
+
+  private async visibleCases(agentId: string) {
+    const rows = await this.db.client.evalCase.findMany({ where: { agentId, channel: this.visibleChannel() }, select: { id: true } });
+    return new Set(rows.map((c) => c.id));
   }
 
   /** A rodada com os resultados e, para comparar, o que cada caso deu na rodada terminada anterior. */
@@ -191,9 +238,7 @@ export class EvalsService {
       orderBy: { createdAt: 'desc' },
     });
     // Resultado traz a resposta do agente: só os dos casos que a pessoa vê (caso de canal privado ou DM fica de fora).
-    const visible = new Set(
-      (await this.db.client.evalCase.findMany({ where: { agentId: run.agentId, channel: this.visibleChannel() }, select: { id: true } })).map((c) => c.id),
-    );
+    const visible = await this.visibleCases(run.agentId);
     const shown = (results: unknown) => (results as EvalCaseResult[]).filter((r) => visible.has(r.caseId));
     return {
       ...run,
@@ -280,6 +325,21 @@ export class EvalRunnerProcessor extends WorkerHost {
         maxTokens: agent.maxTokens,
       });
       const checks = runChecks(spec, outcome);
+      let caseCost = outcome.costUsd;
+      let judge: JudgeVerdict | undefined;
+      // O juiz só vê resposta que terminou: a que falhou antes já está reprovada pelas checagens.
+      if (llm.judgeModel && outcome.answer.trim() && !outcome.error) {
+        const j = await this.judge(llm.apiKey, llm.judgeModel, {
+          input: spec.input,
+          toolCalls: spec.toolCalls,
+          reference: c.reference,
+          answer: outcome.answer,
+          rubric: c.rubric,
+        });
+        caseCost += j.costUsd;
+        judge = j.verdict ?? undefined;
+        checks.push(judgeCheck(j.verdict, j.error));
+      }
       results.push({
         caseId: c.id,
         name: c.name,
@@ -287,9 +347,10 @@ export class EvalRunnerProcessor extends WorkerHost {
         answer: outcome.answer,
         calls: outcome.calls,
         checks,
-        costUsd: outcome.costUsd,
+        costUsd: caseCost,
+        ...(judge && { judge }),
       });
-      costUsd += outcome.costUsd;
+      costUsd += caseCost;
       await this.prisma.evalRun.update({
         where: { id: run.id },
         data: {
@@ -301,6 +362,24 @@ export class EvalRunnerProcessor extends WorkerHost {
       });
     }
     await this.prisma.evalRun.update({ where: { id: run.id }, data: { status: 'DONE', finishedAt: new Date() } });
+  }
+
+  /** Uma chamada ao juiz, sem ferramentas e com raciocínio curto (há modelos que não aceitam desligar). */
+  async judge(apiKey: string, model: string, spec: Parameters<typeof judgePrompt>[0]) {
+    let text = '';
+    let costUsd = 0;
+    try {
+      const request = { apiKey, model, messages: judgePrompt(spec), temperature: 0, maxTokens: JUDGE_MAX_TOKENS, reasoning: 'low' as const };
+      for await (const chunk of this.llm.stream(request, AbortSignal.timeout(JUDGE_TIMEOUT_MS))) {
+        if (chunk.type === 'usage') costUsd += chunk.usage.costUsd;
+        else if (chunk.type === 'delta') text += chunk.text;
+      }
+    } catch (e) {
+      return { verdict: null, error: (e as Error).message || 'Erro desconhecido', costUsd };
+    }
+    const verdict = parseVerdict(text, model, spec.rubric);
+    if (!verdict) this.logger.warn(`juiz ${model} respondeu fora do formato: ${text.slice(0, 200)}`);
+    return { verdict, error: verdict ? undefined : 'resposta fora do formato', costUsd };
   }
 
   /** O mesmo laço do runner (rodadas de ferramenta, aviso final, continuações), com as ferramentas gravadas. */

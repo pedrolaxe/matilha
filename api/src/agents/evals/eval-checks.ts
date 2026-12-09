@@ -6,7 +6,7 @@ import type { TraceInput, TraceToolCall } from './eval-trace.js';
  * (ex.: o modelo pediu uma consulta que não estava gravada).
  */
 export interface EvalCheck {
-  id: 'finished' | 'invented_keys' | 'same_tools' | 'recorded' | 'must_include' | 'must_not_include';
+  id: 'finished' | 'invented_keys' | 'same_tools' | 'recorded' | 'must_include' | 'must_not_include' | 'judge';
   label: string;
   ok: boolean;
   severity: 'fail' | 'warn';

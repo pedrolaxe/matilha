@@ -110,6 +110,7 @@ describe('OpenRouterClient: uso com cache', () => {
       return JSON.parse(fetchMock.mock.calls[0][1]!.body as string) as Record<string, unknown>;
     };
     expect((await sent({ reasoning: false })).reasoning).toEqual({ enabled: false });
+    expect((await sent({ reasoning: 'low' })).reasoning).toEqual({ effort: 'low' });
     expect(await sent({})).not.toHaveProperty('reasoning');
   });
 });
