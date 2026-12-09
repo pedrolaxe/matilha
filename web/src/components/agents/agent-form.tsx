@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AgentAvatar, initials } from "@/components/avatars";
 import { AGENT_ICONS, AgentIconGlyph, type AgentIconKey } from "@/components/agent-icons";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
-import type { Agent, AgentDetail, Integration } from "@/lib/types";
+import { cacheShare, type Agent, type AgentDetail, type Integration } from "@/lib/types";
 import type { AgentTemplate } from "./agent-templates";
 import { ModelPicker } from "./model-picker";
 
@@ -390,6 +390,7 @@ export function AgentForm({
                 value={(agent.usage.promptTokens + agent.usage.completionTokens).toLocaleString("pt-BR")}
               />
               <Stat label="Falhas" value={agent.usage.errors.toLocaleString("pt-BR")} />
+              <Stat label="Entrada vinda do cache" value={cacheShare(agent.usage)} />
             </CardContent>
           </Card>
         )}

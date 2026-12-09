@@ -29,7 +29,7 @@ class ScriptedLlm {
 }
 
 const text = (t: string): ChatChunk => ({ type: 'delta', text: t });
-const usage = (cost: number): ChatChunk => ({ type: 'usage', usage: { promptTokens: 10, completionTokens: 5, costUsd: cost } });
+const usage = (cost: number): ChatChunk => ({ type: 'usage', usage: { promptTokens: 10, completionTokens: 5, costUsd: cost, cachedTokens: 4 } });
 const toolCall = (name: string): ChatChunk => ({ type: 'tool_calls', calls: [{ id: `call-${name}`, name, arguments: '{}' }] });
 
 describe('AgentRunnerProcessor', () => {
@@ -163,7 +163,7 @@ describe('AgentRunnerProcessor', () => {
     expect(status).toBe('DONE');
     expect(content).toContain(`<@agent:${OTHER}>`);
     expect(mentions).toEqual([{ type: 'agent', id: OTHER }]);
-    expect(finalStatus()).toMatchObject({ status: 'DONE', promptTokens: 10, completionTokens: 5 });
+    expect(finalStatus()).toMatchObject({ status: 'DONE', promptTokens: 10, completionTokens: 5, cachedTokens: 4 });
     expect(triggers.fromAgent).toHaveBeenCalledTimes(1);
   });
 

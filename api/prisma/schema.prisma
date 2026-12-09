@@ -182,6 +182,7 @@ model AgentRun {
   model            String
   promptTokens     Int            @default(0)
   completionTokens Int            @default(0)
+  cachedTokens     Int            @default(0) // parte da entrada que veio do cache do provedor
   costUsd          Decimal        @default(0) @db.Decimal(12, 6)
   status           AgentRunStatus @default(QUEUED)
   error            String?

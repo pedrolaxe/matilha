@@ -105,6 +105,25 @@ describe('buildPrompt', () => {
     expect(system.content).not.toContain('@qa-ia');
   });
 
+  it('cache: o começo é igual entre conversas e memórias; onde é a conversa e memórias vão no fim', () => {
+    const base = { agent, tenantName: 'S', directory: dir, history: [] };
+    const memories = [{ id: 'm1', content: 'O Pedro prefere planos curtos', createdAt: new Date('2026-12-01') }];
+    const [a] = buildPrompt({ ...base, where: 'no canal #produto', memories });
+    const [b] = buildPrompt({ ...base, where: 'numa conversa direta com Ana', memories: [] });
+    if (a.role !== 'system' || b.role !== 'system') throw new Error('sem system');
+    expect(a.cacheUntil).toBe(b.cacheUntil);
+    expect(a.content.slice(0, a.cacheUntil)).toBe(b.content.slice(0, b.cacheUntil));
+    expect(a.content.indexOf('no canal #produto')).toBeGreaterThan(a.cacheUntil!);
+    expect(a.content.indexOf('O Pedro prefere planos curtos')).toBeGreaterThan(a.cacheUntil!);
+  });
+
+  it('memórias acima do teto ficam de fora (as mais novas primeiro)', () => {
+    const memories = [1, 2, 3].map((n) => ({ id: `m${n}`, content: `${n}${'x'.repeat(AGENT_LIMITS.memoryChars / 2)}`, createdAt: new Date() }));
+    const [system] = buildPrompt({ agent, tenantName: 'S', where: 'x', directory: dir, history: [], memories });
+    expect(system.content).toContain('[m1]');
+    expect(system.content).not.toContain('[m2]');
+  });
+
   it('corta o histórico mais antigo acima do teto de caracteres', () => {
     const big = 'x'.repeat(AGENT_LIMITS.historyChars / 2);
     const messages = buildPrompt({

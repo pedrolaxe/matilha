@@ -19,7 +19,7 @@ import { ModelPicker } from "@/components/agents/model-picker";
 import { AgentAvatar } from "@/components/avatars";
 import { PageBody, PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
-import type { Agent, AgentUsage, LlmSettings } from "@/lib/types";
+import { cacheShare, type Agent, type AgentUsage, type LlmSettings } from "@/lib/types";
 
 const KEY_SOURCE: Record<NonNullable<LlmSettings["keySource"]>, string> = {
   tenant: "Chave própria da empresa",
@@ -66,6 +66,9 @@ export function AgentsView() {
                     <TableHead>Agente</TableHead>
                     <TableHead className="max-md:hidden">Modelo</TableHead>
                     <TableHead className="text-right">Respostas</TableHead>
+                    <TableHead className="text-right max-md:hidden" title="Parte da entrada que veio do cache do provedor e saiu mais barata">
+                      Cache
+                    </TableHead>
                     <TableHead className="text-right">Custo</TableHead>
                     {isAdmin && <TableHead className="w-12" />}
                   </TableRow>
@@ -91,6 +94,7 @@ export function AgentsView() {
                           <code className="text-xs text-muted-foreground">{agent.model}</code>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{u?.runs ?? 0}</TableCell>
+                        <TableCell className="text-right tabular-nums max-md:hidden">{cacheShare(u)}</TableCell>
                         <TableCell className="text-right tabular-nums">US$ {(u?.costUsd ?? 0).toFixed(4)}</TableCell>
                         {isAdmin && (
                           <TableCell>

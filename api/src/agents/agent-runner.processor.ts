@@ -183,7 +183,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     }, CANCEL_POLL_MS);
 
     let text = '';
-    const usage: ChatUsage = { promptTokens: 0, completionTokens: 0, costUsd: 0 };
+    const usage: Required<ChatUsage> = { promptTokens: 0, completionTokens: 0, costUsd: 0, cachedTokens: 0 };
     let lastEmit = 0;
     let failure: string | undefined;
     let approvals = 0;
@@ -227,6 +227,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
             usage.promptTokens += chunk.usage.promptTokens;
             usage.completionTokens += chunk.usage.completionTokens;
             usage.costUsd += chunk.usage.costUsd;
+            usage.cachedTokens += chunk.usage.cachedTokens ?? 0;
           } else if (chunk.type === 'tool_calls') {
             calls = chunk.calls;
           } else if (chunk.type === 'finish') {
@@ -281,6 +282,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const usageData = {
       promptTokens: usage.promptTokens,
       completionTokens: usage.completionTokens,
+      cachedTokens: usage.cachedTokens,
       costUsd: new Prisma.Decimal(usage.costUsd),
     };
 
@@ -392,10 +394,12 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       this.prisma.membership.findMany({
         where: { tenantId, status: { in: ['ACTIVE', 'DISABLED'] } },
         select: { status: true, role: true, title: true, user: { select: { id: true, name: true } } },
+        orderBy: { createdAt: 'asc' }, // ordem fixa: o começo do prompt fica igual e o cache do provedor vale
       }),
       this.prisma.agent.findMany({
         where: { tenantId },
         select: { id: true, name: true, slug: true, description: true, isActive: true },
+        orderBy: { createdAt: 'asc' },
       }),
     ]);
     const active = members.filter((m) => m.status === 'ACTIVE');

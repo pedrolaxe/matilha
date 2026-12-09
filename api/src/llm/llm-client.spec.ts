@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { LlmError, OpenRouterClient } from './llm-client.js';
+import { LlmError, OpenRouterClient, toWireMessages } from './llm-client.js';
 
 const failed = (cause: unknown) => new TypeError('fetch failed', { cause });
 const coded = (code: string, syscall?: string) => Object.assign(new Error(code), { code, syscall });
@@ -54,5 +54,51 @@ describe('OpenRouterClient: conexão', () => {
     });
     await expect(drain(controller.signal)).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('toWireMessages: ponto de cache', () => {
+  const messages = [
+    { role: 'system' as const, content: 'fixoVARIA', cacheUntil: 4 },
+    { role: 'user' as const, content: 'oi' },
+  ];
+
+  it('Claude e Gemini: marca cache_control no trecho fixo', () => {
+    expect(toWireMessages('anthropic/claude-sonnet-5.5', messages)[0]).toEqual({
+      role: 'system',
+      content: [
+        { type: 'text', text: 'fixo', cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: 'VARIA' },
+      ],
+    });
+  });
+
+  it('outros modelos (cache automático): texto puro, sem o campo interno', () => {
+    expect(toWireMessages('deepseek/deepseek-v4.1-flash', messages)).toEqual([
+      { role: 'system', content: 'fixoVARIA' },
+      { role: 'user', content: 'oi' },
+    ]);
+  });
+});
+
+describe('OpenRouterClient: uso com cache', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lê os tokens que vieram do cache', async () => {
+    const sse = [
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'oi' } }] })}`,
+      `data: ${JSON.stringify({ usage: { prompt_tokens: 1000, completion_tokens: 5, cost: 0.001, prompt_tokens_details: { cached_tokens: 800 } } })}`,
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response(sse, { status: 200 })));
+    const chunks = [];
+    for await (const c of new OpenRouterClient().stream(
+      { apiKey: 'k', model: 'm', messages: [], temperature: 0, maxTokens: 10 },
+      new AbortController().signal,
+    )) {
+      chunks.push(c);
+    }
+    expect(chunks).toContainEqual({ type: 'usage', usage: { promptTokens: 1000, completionTokens: 5, costUsd: 0.001, cachedTokens: 800 } });
   });
 });

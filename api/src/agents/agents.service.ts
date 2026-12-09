@@ -85,7 +85,7 @@ export class AgentsService {
     const [usage, byStatus] = await Promise.all([
       this.db.client.agentRun.aggregate({
         where: { agentId, createdAt: { gte: since } },
-        _sum: { promptTokens: true, completionTokens: true, costUsd: true },
+        _sum: { promptTokens: true, completionTokens: true, cachedTokens: true, costUsd: true },
         _count: { _all: true },
       }),
       this.db.client.agentRun.groupBy({
@@ -100,6 +100,7 @@ export class AgentsService {
         runs: usage._count._all,
         promptTokens: usage._sum.promptTokens ?? 0,
         completionTokens: usage._sum.completionTokens ?? 0,
+        cachedTokens: usage._sum.cachedTokens ?? 0,
         costUsd: Number(usage._sum.costUsd ?? 0),
         errors: byStatus.find((s) => s.status === 'ERROR')?._count._all ?? 0,
       },

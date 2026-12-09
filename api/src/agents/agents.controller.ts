@@ -80,13 +80,15 @@ export class AgentsController {
     const rows = await this.db.client.agentRun.groupBy({
       by: ['agentId'],
       where: { createdAt: { gte: startOfMonth() } },
-      _sum: { promptTokens: true, completionTokens: true, costUsd: true },
+      _sum: { promptTokens: true, completionTokens: true, cachedTokens: true, costUsd: true },
       _count: { _all: true },
     });
     return rows.map((r) => ({
       agentId: r.agentId,
       runs: r._count._all,
       tokens: (r._sum.promptTokens ?? 0) + (r._sum.completionTokens ?? 0),
+      promptTokens: r._sum.promptTokens ?? 0,
+      cachedTokens: r._sum.cachedTokens ?? 0,
       costUsd: Number(r._sum.costUsd ?? 0),
     }));
   }

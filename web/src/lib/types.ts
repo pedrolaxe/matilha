@@ -214,14 +214,23 @@ export interface AgentDetail extends Agent {
   temperature: number;
   maxTokens: number;
   createdAt: string;
-  usage: { runs: number; promptTokens: number; completionTokens: number; costUsd: number; errors: number };
+  usage: { runs: number; promptTokens: number; completionTokens: number; cachedTokens: number; costUsd: number; errors: number };
 }
 
 export interface AgentUsage {
   agentId: string;
   runs: number;
   tokens: number;
+  promptTokens: number;
+  /** Parte da entrada que veio do cache do provedor (sai mais barata). */
+  cachedTokens: number;
   costUsd: number;
+}
+
+/** "42%" da entrada que veio do cache, ou "—" sem uso. */
+export function cacheShare(u: { promptTokens: number; cachedTokens: number } | undefined) {
+  if (!u?.promptTokens) return "—";
+  return `${Math.round((u.cachedTokens / u.promptTokens) * 100)}%`;
 }
 
 export interface ModelInfo {

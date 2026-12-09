@@ -9,7 +9,8 @@ export interface ToolCall {
 }
 
 export type ChatMessage =
-  | { role: 'system' | 'user'; content: string }
+  /** `cacheUntil`: até onde o texto é igual entre conversas (vira um ponto de cache nos modelos que pedem marcação). */
+  | { role: 'system' | 'user'; content: string; cacheUntil?: number }
   | { role: 'assistant'; content: string; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
@@ -31,6 +32,29 @@ export interface ChatUsage {
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
+  /** Quanto da entrada veio do cache do provedor (já incluído em promptTokens). */
+  cachedTokens?: number;
+}
+
+/** Modelos em que o cache só acontece com `cache_control` marcado (os outros fazem sozinhos pelo começo igual). */
+const EXPLICIT_CACHE = /^(anthropic|google)\//;
+
+/** O corpo do pedido: marca o ponto de cache onde precisa e tira o campo interno. */
+export function toWireMessages(model: string, messages: ChatMessage[]) {
+  const mark = EXPLICIT_CACHE.test(model);
+  return messages.map((m) => {
+    if (m.role === 'assistant' || m.role === 'tool' || m.cacheUntil === undefined) return m;
+    const { cacheUntil, ...rest } = m;
+    if (!mark || cacheUntil <= 0 || cacheUntil > m.content.length) return rest;
+    const tail = m.content.slice(cacheUntil);
+    return {
+      role: m.role,
+      content: [
+        { type: 'text', text: m.content.slice(0, cacheUntil), cache_control: { type: 'ephemeral' } },
+        ...(tail.trim() ? [{ type: 'text', text: tail }] : []),
+      ],
+    };
+  });
 }
 
 export type ChatChunk =
@@ -90,7 +114,7 @@ export class OpenRouterClient extends LlmClient {
       },
       body: JSON.stringify({
         model: req.model,
-        messages: req.messages,
+        messages: toWireMessages(req.model, req.messages),
         temperature: req.temperature,
         max_tokens: req.maxTokens,
         stream: true,
@@ -140,6 +164,7 @@ export class OpenRouterClient extends LlmClient {
               promptTokens: chunk.usage.prompt_tokens ?? 0,
               completionTokens: chunk.usage.completion_tokens ?? 0,
               costUsd: chunk.usage.cost ?? 0,
+              cachedTokens: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
             },
           };
         }
@@ -201,7 +226,7 @@ interface OpenRouterChunk {
       tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[];
     };
   }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number; prompt_tokens_details?: { cached_tokens?: number } };
 }
 
 interface OpenRouterModel {
