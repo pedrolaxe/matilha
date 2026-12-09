@@ -26,6 +26,11 @@ export interface ChatRequest {
   temperature: number;
   maxTokens: number;
   tools?: ToolSpec[];
+  /**
+   * false = sem raciocínio. Para tarefas curtas com teto baixo (resumo, sugestões): modelos
+   * que raciocinam (ex.: DeepSeek V4.1) gastam o max_tokens pensando e voltam sem texto.
+   */
+  reasoning?: false;
 }
 
 export interface ChatUsage {
@@ -120,6 +125,7 @@ export class OpenRouterClient extends LlmClient {
         stream: true,
         usage: { include: true },
         ...(req.tools?.length && { tools: req.tools }),
+        ...(req.reasoning === false && { reasoning: { enabled: false } }),
       }),
     });
     if (!res.ok || !res.body) throw new LlmError(await errorMessage(res));

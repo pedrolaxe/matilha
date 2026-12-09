@@ -178,7 +178,7 @@ function memorySection(memories: PromptMemory[]) {
     facts.length ? `Fatos (valem sempre):\n${facts.map(line).join('\n')}` : '',
     events.length ? `O que aconteceu (eventos dos últimos 30 dias):\n${events.map(line).join('\n')}` : '',
     memories.some((m) => m.stale)
-      ? 'Anotações marcadas DESATUALIZADO citam tarefas que mudaram desde que foram guardadas: confie no status atual e, quando o assunto aparecer, corrija a memória (memory_forget no id antigo e memory_save com o estado novo).'
+      ? 'Anotações marcadas DESATUALIZADO citam tarefas que mudaram desde que foram guardadas: confie no status atual e, quando o assunto aparecer, corrija a memória (memory_forget no id antigo e memory_save com o estado novo; se o memory_forget recusar, avise na resposta que a anotação antiga precisa ser apagada por um admin).'
       : '',
   ]
     .filter(Boolean)

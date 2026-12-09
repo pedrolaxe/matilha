@@ -157,7 +157,11 @@ export class AgentToolsService {
           const { count } = await this.prisma.agentMemory.deleteMany({
             where: { id, tenantId, agentId, OR: [...(channelId ? [{ channelId }] : []), { channel: { kind: 'PUBLIC' as const } }] },
           });
-          return count ? { forgotten: true } : { error: 'Fato não encontrado' };
+          if (count) return { forgotten: true };
+          const typed = await this.prisma.agentMemory.count({ where: { id, tenantId, agentId, channelId: null } });
+          return typed
+            ? { error: 'Essa anotação foi escrita por uma pessoa na tela e só um admin apaga. Se ela está errada, diga isso na resposta.' }
+            : { error: 'Fato não encontrado' };
         },
       },
     ];

@@ -101,4 +101,15 @@ describe('OpenRouterClient: uso com cache', () => {
     }
     expect(chunks).toContainEqual({ type: 'usage', usage: { promptTokens: 1000, completionTokens: 5, costUsd: 0.001, cachedTokens: 800 } });
   });
+  it('reasoning: false pede ao provedor para não raciocinar; sem a opção, nada vai', async () => {
+    const sent = async (extra: object) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: [DONE]\n', { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
+      const req = { apiKey: 'k', model: 'm', messages: [], temperature: 0, maxTokens: 10, ...extra };
+      for await (const _ of new OpenRouterClient().stream(req, new AbortController().signal)) void _;
+      return JSON.parse(fetchMock.mock.calls[0][1]!.body as string) as Record<string, unknown>;
+    };
+    expect((await sent({ reasoning: false })).reasoning).toEqual({ enabled: false });
+    expect(await sent({})).not.toHaveProperty('reasoning');
+  });
 });

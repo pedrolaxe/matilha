@@ -203,7 +203,7 @@ describe('Agentes proativos (e2e)', () => {
     expect(await forget.tool.run(null, { id: saved.id })).toEqual({ error: 'Fato não encontrado' });
 
     // O que o admin escreveu na tela o agente não apaga.
-    expect(await forget.tool.run(null, { id: added.body.id })).toEqual({ error: 'Fato não encontrado' });
+    expect(await forget.tool.run(null, { id: added.body.id })).toEqual({ error: expect.stringContaining('só um admin apaga') });
 
     await as('ana').del(`/memories/${added.body.id}`).expect(403);
     await as('pedro').del(`/memories/${added.body.id}`).expect(204);

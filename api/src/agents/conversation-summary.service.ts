@@ -118,7 +118,7 @@ export class ConversationSummaryService {
     const usage = { promptTokens: 0, completionTokens: 0, costUsd: 0, cachedTokens: 0 };
     try {
       for await (const chunk of this.llm.stream(
-        { apiKey: llm.apiKey, model: llm.defaultModel, messages, temperature: 0.2, maxTokens: SUMMARY_LIMITS.maxTokens },
+        { apiKey: llm.apiKey, model: llm.defaultModel, messages, temperature: 0.2, maxTokens: SUMMARY_LIMITS.maxTokens, reasoning: false },
         AbortSignal.timeout(120_000),
       )) {
         if (chunk.type === 'delta') text += chunk.text;
@@ -133,8 +133,11 @@ export class ConversationSummaryService {
       this.logger.warn(`resumo de ${channelId}/${scope} falhou: ${(e as Error).message}`);
       return;
     }
-    const content = text.trim().slice(0, SUMMARY_LIMITS.maxChars);
-    if (!content) return;
+    const content = clip(text.trim(), SUMMARY_LIMITS.maxChars);
+    if (!content) {
+      this.logger.warn(`resumo de ${channelId}/${scope} voltou vazio (${llm.defaultModel}, ${usage.completionTokens} tokens de saída)`);
+      return;
+    }
 
     const untilAt = rows.at(-1)!.createdAt;
     await this.prisma.conversationSummary.upsert({
@@ -153,6 +156,14 @@ export class ConversationSummaryService {
       },
     });
   }
+}
+
+/** Corta no teto sem deixar frase pela metade: volta até a última quebra de linha (se não perder muito). */
+export function clip(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const line = cut.lastIndexOf('\n');
+  return (line > max / 2 ? cut.slice(0, line) : cut).trimEnd();
 }
 
 @Processor(SUMMARY_QUEUE)

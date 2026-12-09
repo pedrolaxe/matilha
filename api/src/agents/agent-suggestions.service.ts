@@ -106,6 +106,7 @@ export class AgentSuggestionsService {
           model: llm.defaultModel,
           temperature: 0.6,
           maxTokens: 500,
+          reasoning: false,
           messages: [
             {
               role: 'system',

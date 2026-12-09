@@ -3,7 +3,7 @@ import type { Queue } from 'bullmq';
 import type { ChatChunk, ChatRequest, LlmClient } from '../llm/llm-client.js';
 import type { LlmConfigService } from '../llm/llm-config.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { ConversationSummaryService, SUMMARY_LIMITS, type SummaryJob } from './conversation-summary.service.js';
+import { clip, ConversationSummaryService, SUMMARY_LIMITS, type SummaryJob } from './conversation-summary.service.js';
 
 const ANA = '00000000-0000-4000-8000-0000000000aa';
 const job: SummaryJob = { tenantId: 't1', channelId: 'c1', scope: 'main', beforeAt: '2026-12-09T12:00:00Z', runId: 'run1' };
@@ -85,5 +85,11 @@ describe('ConversationSummaryService', () => {
   it('thread: resume só as respostas dela', async () => {
     await service().summarize({ ...job, scope: 'pai-1' });
     expect(prisma.message.findMany.mock.calls[0][0].where).toMatchObject({ parentId: 'pai-1' });
+  });
+
+  it('resumo acima do teto: corta na última linha inteira', () => {
+    expect(clip('- um\n- dois\n- três pela met', 18)).toBe('- um\n- dois');
+    expect(clip('curto', 18)).toBe('curto');
+    expect(clip('x'.repeat(30), 10)).toBe('x'.repeat(10));
   });
 });
