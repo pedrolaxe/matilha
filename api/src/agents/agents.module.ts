@@ -14,10 +14,11 @@ import { AutomationService } from './automation/automation.service.js';
 import { ROUTINE_QUEUE } from './automation/routines.js';
 import { RoutinesProcessor } from './automation/routines.processor.js';
 import { AgentsService } from './agents.service.js';
+import { ConversationSummaryProcessor, ConversationSummaryService, SUMMARY_QUEUE } from './conversation-summary.service.js';
 
 @Module({
-  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE }, { name: ROUTINE_QUEUE })],
+  imports: [ChannelsModule, MessagesModule, BullModule.registerQueue({ name: AGENT_QUEUE }, { name: ROUTINE_QUEUE }, { name: SUMMARY_QUEUE })],
   controllers: [AgentsController, AgentRunsController, AutomationController, HooksController],
-  providers: [AgentsService, AgentSuggestionsService, AgentAutomationService, AutomationService, RoutinesProcessor, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor],
+  providers: [AgentsService, AgentSuggestionsService, AgentAutomationService, AutomationService, RoutinesProcessor, AgentMessagesService, AgentTriggersService, AgentToolsService, AgentRunnerProcessor, ConversationSummaryService, ConversationSummaryProcessor],
 })
 export class AgentsModule {}

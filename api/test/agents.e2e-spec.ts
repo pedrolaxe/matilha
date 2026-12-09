@@ -267,6 +267,39 @@ describe('Agentes (e2e)', () => {
     expect(Number(run.costUsd)).toBeCloseTo(0.0012);
   });
 
+  it('conversa maior que a janela: resume o que saiu dela e o resumo entra no prompt seguinte', async () => {
+    const channelId = await privateChannel();
+    for (let i = 0; i < 26; i++) {
+      await as('pedro').post(`/channels/${channelId}/messages`, { content: `assunto ${i}` }).expect(201);
+    }
+    const trigger = await as('pedro').post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> e aí?` }).expect(201);
+
+    // O job usa o modelo padrão e guarda o resumo do que ficou antes das últimas 20 mensagens.
+    let summary = null;
+    for (let i = 0; i < 50 && !summary; i++) {
+      summary = await prisma.conversationSummary.findUnique({ where: { channelId_scope: { channelId, scope: 'main' } } });
+      if (!summary) await sleep(100);
+    }
+    expect(summary).toMatchObject({ messageCount: 7 }); // assunto 0..6 saíram da janela
+    const summaryCall = llm.calls.find((c) => c.messages[1]?.content.includes('Mensagens novas:'))!;
+    expect(summaryCall.messages[1].content).toContain('assunto 6');
+    expect(summaryCall.messages[1].content).not.toContain('assunto 7');
+    // O custo do resumo entra na execução que disparou.
+    const run = await prisma.agentRun.findFirstOrThrow({ where: { triggerMessageId: trigger.body.id } });
+    expect(Number(run.costUsd)).toBeCloseTo(0.0024);
+
+    await settle(channelId);
+    const again = await as('pedro').post(`/channels/${channelId}/messages`, { content: `<@agent:${ids['po-ia']}> e agora?` }).expect(201);
+    for (let i = 0; i < 50; i++) {
+      const done = await prisma.agentRun.count({ where: { triggerMessageId: again.body.id, status: 'DONE' } });
+      if (done) break;
+      await sleep(100);
+    }
+    const call = llm.calls.findLast((c) => c.messages.at(-1)?.content.includes('e agora?'))!;
+    expect(call.messages[0].content).toContain(`Resumo do que foi conversado antes das mensagens abaixo`);
+    expect(call.messages[0].content).toContain(summary!.content);
+  });
+
   it('agente → agente: a menção na resposta aciona o outro, e a cadeia para na profundidade 5', async () => {
     const channelId = await privateChannel();
     scripts.set('po-ia', () => 'Pronto. @qa-ia, escreve os casos de teste?');

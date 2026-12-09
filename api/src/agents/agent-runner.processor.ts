@@ -5,29 +5,16 @@ import { Prisma } from '../generated/prisma/client.js';
 import { LlmClient, type ChatChunk, type ChatMessage, type ChatUsage, type ToolCall } from '../llm/llm-client.js';
 import { LlmConfigService } from '../llm/llm-config.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AGENT_LIMITS, buildPrompt, linkMentions, type Directory, type HistoryMessage } from './agent-context.js';
+import { AGENT_LIMITS, approvalSelect, buildPrompt, linkMentions, withApprovals, type Directory, type HistoryMessage } from './agent-context.js';
 import { AgentMessagesService } from './agent-messages.service.js';
+import { loadDirectory } from './agent-directory.js';
+import { ConversationSummaryService, MAIN_SCOPE } from './conversation-summary.service.js';
 import { HOOK_PREFIX } from './automation/hooks.js';
 import { activityLabel, AgentToolsService } from './agent-tools.service.js';
 import { AGENT_QUEUE, AgentTriggersService, type AgentJob } from './agent-triggers.service.js';
 
 const DELTA_EVERY_MS = 100;
 
-const approvalSelect = { summary: true, status: true, result: true, error: true } as const;
-const APPROVAL_LABEL = { PENDING: 'esperando aprovação', APPROVED: 'aprovada', REJECTED: 'recusada', FAILED: 'falhou' } as const;
-
-/** O que aconteceu com as ações da mensagem, para quem lê o histórico (ex.: a chave da issue criada). */
-export function withApprovals(
-  content: string,
-  approvals: { summary: string; status: keyof typeof APPROVAL_LABEL; result: unknown; error: string | null }[],
-) {
-  if (!approvals.length) return content;
-  const lines = approvals.map((a) => {
-    const outcome = a.error ? ` (erro: ${a.error.slice(0, 200)})` : a.result ? ` → ${JSON.stringify(a.result).slice(0, 300)}` : '';
-    return `[Ação ${APPROVAL_LABEL[a.status]}: ${a.summary}${outcome}]`;
-  });
-  return `${content}\n\n${lines.join('\n')}`.trim();
-}
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
 const MAX_TOOL_ROUNDS = 6;
@@ -43,14 +30,6 @@ const SEPARATOR = '\n\n';
 /** Mensagem em STREAMING mais velha que isso ao subir a API ficou órfã de uma execução que caiu. */
 const ORPHAN_AFTER_MS = 5 * 60 * 1000;
 
-const ROLE_LABEL: Record<string, string> = {
-  OWNER: 'dono',
-  ADMIN: 'admin',
-  TECH_LEAD: 'tech lead',
-  PO: 'PO',
-  DEV: 'dev',
-  QA: 'QA',
-};
 
 /** Executa uma resposta de agente: contexto → OpenRouter em streaming → mensagem no canal. */
 @Processor(AGENT_QUEUE, { concurrency: 4 })
@@ -64,6 +43,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     private readonly messages: AgentMessagesService,
     private readonly triggers: AgentTriggersService,
     private readonly tools: AgentToolsService,
+    private readonly summaries: ConversationSummaryService,
   ) {
     super();
   }
@@ -133,6 +113,9 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
 
     // Acionado pela própria mensagem: as ações que ele pediu foram decididas (AgentToolsService.decide).
     const followUp = trigger.authorType === 'AGENT' && trigger.agentId === run.agentId;
+    // Conversa = o canal ou a thread: cada uma tem seu resumo do que saiu da janela.
+    const scope = trigger.parentId ?? MAIN_SCOPE;
+    const window = await this.history(channel.id, trigger);
     const directory = await this.directory(run.tenantId);
     // Só o que pode ser dito aqui: memórias deste canal, de canais públicos e as adicionadas na tela.
     const memories = await this.prisma.agentMemory.findMany({
@@ -152,7 +135,8 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       memories,
       where: await this.describePlace(channel, trigger.parentId, run.triggeredById, directory),
       directory,
-      history: await this.history(channel.id, trigger),
+      history: window.messages,
+      summary: await this.summaries.current(channel.id, scope),
       followUp,
     });
 
@@ -315,6 +299,13 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     const dto = await this.messages.finish(handle, linked.content, 'DONE', mentions);
     await finishRun({ status: 'DONE', ...usageData });
 
+    // Tem conversa antes da janela: atualiza o resumo dela (em segundo plano, com o modelo padrão).
+    if (window.olderBefore) {
+      await this.summaries
+        .schedule({ tenantId: run.tenantId, channelId: channel.id, scope, beforeAt: window.olderBefore.toISOString(), runId: run.id })
+        .catch((e: Error) => this.logger.warn(`não agendei o resumo de ${channel.id}: ${e.message}`));
+    }
+
     // Com ação esperando aprovação, os agentes chamados só entram depois que ela der certo
     // (AgentToolsService.decide), e já veem o resultado (ex.: a chave da tarefa criada).
     if (run.agent.canMentionAgents && !approvals) {
@@ -361,11 +352,14 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     return message?.authorType === 'SYSTEM' && message.content.startsWith(HOOK_PREFIX);
   }
 
-  /** Últimas mensagens do canal (ou da thread) até a que acionou o agente. */
+  /**
+   * Últimas mensagens do canal (ou da thread) até a que acionou o agente. `olderBefore`:
+   * se há mensagens antes da janela, a data da primeira dela (o resumo cobre o que vem antes).
+   */
   private async history(
     channelId: string,
     trigger: { id: string; parentId: string | null; createdAt: Date },
-  ): Promise<HistoryMessage[]> {
+  ): Promise<{ messages: HistoryMessage[]; olderBefore: Date | null }> {
     const where: Prisma.MessageWhereInput = {
       deletedAt: null,
       status: 'DONE',
@@ -374,41 +368,32 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     };
     const rows = await this.prisma.message.findMany({
       where,
-      select: { authorType: true, userId: true, agentId: true, content: true, approvals: { select: approvalSelect } },
+      select: { authorType: true, userId: true, agentId: true, content: true, createdAt: true, approvals: { select: approvalSelect } },
       orderBy: { createdAt: 'desc' },
-      take: AGENT_LIMITS.historyMessages,
+      take: AGENT_LIMITS.historyMessages + 1,
     });
+    const hasOlder = rows.length > AGENT_LIMITS.historyMessages;
+    if (hasOlder) rows.pop();
     rows.reverse();
+    const olderBefore = hasOlder ? rows[0].createdAt : null;
     if (trigger.parentId) {
       const parent = await this.prisma.message.findUnique({
         where: { id: trigger.parentId },
         select: { authorType: true, userId: true, agentId: true, content: true, deletedAt: true, approvals: { select: approvalSelect } },
       });
-      if (parent && !parent.deletedAt) rows.unshift(parent);
+      if (parent && !parent.deletedAt) rows.unshift({ ...parent, createdAt: new Date(0) });
     }
-    return rows.map(({ approvals, ...m }) => ({ ...m, content: withApprovals(m.content, approvals) }));
+    return {
+      messages: rows.map(({ approvals, createdAt: _at, deletedAt: _del, ...m }: (typeof rows)[number] & { deletedAt?: Date | null }) => ({
+        ...m,
+        content: withApprovals(m.content, approvals),
+      })),
+      olderBefore,
+    };
   }
 
-  private async directory(tenantId: string): Promise<Directory> {
-    const [members, agents] = await Promise.all([
-      this.prisma.membership.findMany({
-        where: { tenantId, status: { in: ['ACTIVE', 'DISABLED'] } },
-        select: { status: true, role: true, title: true, user: { select: { id: true, name: true } } },
-        orderBy: { createdAt: 'asc' }, // ordem fixa: o começo do prompt fica igual e o cache do provedor vale
-      }),
-      this.prisma.agent.findMany({
-        where: { tenantId },
-        select: { id: true, name: true, slug: true, description: true, isActive: true },
-        orderBy: { createdAt: 'asc' },
-      }),
-    ]);
-    const active = members.filter((m) => m.status === 'ACTIVE');
-    const former = members.filter((m) => m.status === 'DISABLED');
-    return {
-      users: new Map(active.map((m) => [m.user.id, { name: m.user.name, role: m.title ?? ROLE_LABEL[m.role] }])),
-      agents: new Map(agents.map((a) => [a.id, a])),
-      former: new Map(former.map((m) => [m.user.id, { name: m.user.name }])),
-    };
+  private directory(tenantId: string): Promise<Directory> {
+    return loadDirectory(this.prisma, tenantId);
   }
 
   private async describePlace(

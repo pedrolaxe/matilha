@@ -22,6 +22,7 @@ const TENANT_MODELS = new Set([
   'AgentRoutine',
   'AgentTrigger',
   'AgentMemory',
+  'ConversationSummary',
 ]);
 
 const WHERE_OPS = new Set([

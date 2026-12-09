@@ -8,6 +8,7 @@ import type { AgentMessagesService } from './agent-messages.service.js';
 import { AgentRunnerProcessor } from './agent-runner.processor.js';
 import type { AgentJob, AgentTriggersService } from './agent-triggers.service.js';
 import type { AgentToolsService, Toolbox } from './agent-tools.service.js';
+import type { ConversationSummaryService } from './conversation-summary.service.js';
 
 // Runner com tudo falso em volta: o que importa é a decisão de cada caso.
 const AGENT = '00000000-0000-4000-8000-00000000000a';
@@ -45,6 +46,8 @@ describe('AgentRunnerProcessor', () => {
   let llmConfig: { resolve: ReturnType<typeof vi.fn> };
   let toolbox: Toolbox;
   let tools: { toolbox: ReturnType<typeof vi.fn>; execute: ReturnType<typeof vi.fn> };
+  let summaries: { current: ReturnType<typeof vi.fn>; schedule: ReturnType<typeof vi.fn> };
+  let window: { messages: unknown[]; olderBefore: Date | null };
 
   function runner(llm: ScriptedLlm, trigger: Record<string, unknown> = { id: 'trigger', parentId: null, deletedAt: null }) {
     const prisma = {
@@ -80,6 +83,7 @@ describe('AgentRunnerProcessor', () => {
       messages as unknown as AgentMessagesService,
       triggers as unknown as AgentTriggersService,
       tools as unknown as AgentToolsService,
+      summaries as unknown as ConversationSummaryService,
     );
     const directory: Directory = {
       users: new Map([[USER, { name: 'Ana Souza' }]]),
@@ -90,7 +94,7 @@ describe('AgentRunnerProcessor', () => {
     };
     const internals = r as unknown as Record<string, unknown>;
     internals.directory = vi.fn().mockResolvedValue(directory);
-    internals.history = vi.fn().mockResolvedValue([]);
+    internals.history = vi.fn().mockResolvedValue(window);
     internals.describePlace = vi.fn().mockResolvedValue('no canal #general');
     return r;
   }
@@ -99,6 +103,8 @@ describe('AgentRunnerProcessor', () => {
   const finalStatus = () => runUpdates.at(-1);
 
   beforeEach(() => {
+    summaries = { current: vi.fn().mockResolvedValue(null), schedule: vi.fn().mockResolvedValue(undefined) };
+    window = { messages: [], olderBefore: null };
     agent = {
       id: AGENT,
       slug: 'po-ia',
@@ -182,6 +188,26 @@ describe('AgentRunnerProcessor', () => {
     await runner(llm, own).process(job);
     expect(llm.requests[0].messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('foram decididas') });
     expect(triggers.fromAgent).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), [OTHER]);
+  });
+
+  it('conversa maior que a janela: resumo vai no prompt e o runner pede um resumo novo', async () => {
+    summaries.current.mockResolvedValue('- Combinaram subir a NOW-861 para STG na sexta');
+    window = { messages: [], olderBefore: new Date('2026-12-01T10:00:00Z') };
+    const llm = new ScriptedLlm([[text('ok')]]);
+    await runner(llm).process(job);
+    expect(llm.requests[0].messages[0].content).toContain('Combinaram subir a NOW-861');
+    expect(summaries.schedule).toHaveBeenCalledWith({
+      tenantId: 't1',
+      channelId: 'c1',
+      scope: 'main',
+      beforeAt: '2026-12-01T10:00:00.000Z',
+      runId: 'run1',
+    });
+  });
+
+  it('conversa que cabe na janela: não pede resumo', async () => {
+    await runner(new ScriptedLlm([[text('ok')]])).process(job);
+    expect(summaries.schedule).not.toHaveBeenCalled();
   });
 
   it('agente sem permissão de chamar outros não aciona ninguém', async () => {
