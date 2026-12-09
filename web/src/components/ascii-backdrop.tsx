@@ -4,16 +4,19 @@ import { useEffect, useRef } from "react";
 
 const CELL = 14;
 const FPS = 30;
-const LAYERS = 4;
-const MAX_PULSES = 140;
+const MAX_PULSES = 160;
+/** Distância média entre camadas e entre neurônios da mesma camada, em células. */
+const LAYER_GAP = 15;
+const NEURON_GAP = 8;
 
 interface Neuron {
   x: number;
   y: number;
-  layer: number;
   /** Brilho de ativação (0 a 1), cai a cada quadro. */
   a: number;
-  out: Edge[];
+  /** Ligações para a camada da direita e para a da esquerda. */
+  right: Edge[];
+  left: Edge[];
 }
 
 interface Edge {
@@ -22,24 +25,24 @@ interface Edge {
   path: number[];
   /** Traço de cada célula conforme a inclinação. */
   chars: string[];
-  /** Mensagem entre os dois agentes (contorna pela borda, mais lenta). */
-  cross: boolean;
 }
 
 interface Pulse {
   edge: Edge;
+  /** Para onde o sinal segue quando chega: 1 = direita, -1 = esquerda. */
+  dir: 1 | -1;
   /** Posição no caminho, em células. */
   at: number;
   speed: number;
 }
 
 /**
- * Fundo das telas de entrada: dois "agentes", cada um uma rede neural em ASCII
- * (camadas de neurônios ○ ligados por linhas finas), um de cada lado. Sinais
- * atravessam a rede camada por camada, acendendo os neurônios por onde passam;
- * quando chegam à última camada, às vezes viram uma mensagem que contorna a
- * tela pela borda até o outro agente. O mouse dispara o neurônio por perto. O
- * centro fica calmo para não brigar com o formulário. Em
+ * Fundo das telas de entrada: uma rede neural em ASCII que ocupa a tela toda
+ * (camadas de neurônios ○ ligados por linhas finas, da borda esquerda à
+ * direita). Sinais entram pelas bordas e atravessam a rede camada por camada,
+ * nos dois sentidos, acendendo os neurônios por onde passam. O mouse dispara o
+ * neurônio por perto. O centro fica mais apagado para não brigar com o
+ * formulário. A rede é refeita ao mudar o tamanho da janela. Em
  * `prefers-reduced-motion`, desenha um quadro só.
  */
 export function AsciiBackdrop() {
@@ -55,83 +58,79 @@ export function AsciiBackdrop() {
     const color = getComputedStyle(canvas).color;
     let cols = 0;
     let rows = 0;
-    let nets: Neuron[][][] = []; // [rede][camada][neurônio]
+    let layers: Neuron[][] = [];
     let edges: Edge[] = [];
     let pulses: Pulse[] = [];
     let lastSpawn = 0;
     const mouse = { x: -1, y: -1 };
 
-    /** Centro calmo (onde fica o formulário): 0.1 no meio, 1 nas bordas. */
+    /** Centro calmo (onde fica o formulário): 0.12 no meio, 1 nas bordas. */
     const calm = (x: number, y: number) => {
-      const d = Math.min(1, Math.hypot((x - cols / 2) / (cols * 0.28), (y - rows / 2) / (rows * 0.42)));
-      return 0.1 + 0.9 * d * d;
+      const d = Math.min(1, Math.hypot((x - cols / 2) / (cols * 0.3), (y - rows / 2) / (rows * 0.45)));
+      return 0.12 + 0.88 * d * d;
     };
 
-    function line(points: [number, number][]) {
+    function line(x0: number, y0: number, x1: number, y1: number) {
       const path: number[] = [];
       const chars: string[] = [];
-      for (let i = 0; i < points.length - 1; i++) {
-        const [x0, y0] = points[i];
-        const [x1, y1] = points[i + 1];
-        const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-        // Inclinação na tela (a célula é mais alta que larga) → um dos 4 traços.
-        const ang = Math.atan2(-(y1 - y0) * 1.6, x1 - x0);
-        const ch = ["─", "╱", "│", "╲"][((Math.round(ang / (Math.PI / 4)) % 4) + 4) % 4];
-        for (let s = i === 0 ? 1 : 0; s < steps; s++) {
-          path.push(Math.round(x0 + ((x1 - x0) * s) / steps), Math.round(y0 + ((y1 - y0) * s) / steps));
-          chars.push(ch);
-        }
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+      // Inclinação na tela (a célula é mais alta que larga) → um dos 4 traços.
+      const ang = Math.atan2(-(y1 - y0) * 1.6, x1 - x0);
+      const ch = ["─", "╱", "│", "╲"][((Math.round(ang / (Math.PI / 4)) % 4) + 4) % 4];
+      for (let s = 1; s < steps; s++) {
+        path.push(Math.round(x0 + ((x1 - x0) * s) / steps), Math.round(y0 + ((y1 - y0) * s) / steps));
+        chars.push(ch);
       }
       return { path, chars };
+    }
+
+    /** O mesmo caminho ao contrário (para o sinal que volta). */
+    function reversed(e: { path: number[]; chars: string[] }, to: Neuron): Edge {
+      const path: number[] = [];
+      for (let i = e.path.length - 2; i >= 0; i -= 2) path.push(e.path[i], e.path[i + 1]);
+      return { to, path, chars: [...e.chars].reverse() };
     }
 
     function build() {
       edges = [];
       pulses = [];
-      const side = Math.max(10, Math.floor(cols * 0.3));
-      const top = 3;
-      const bottom = rows - 4;
-      nets = [0, 1].map((n) => {
-        const x0 = n === 0 ? 2 : cols - side + 1;
-        const layers: Neuron[][] = [];
-        for (let l = 0; l < LAYERS; l++) {
-          // Esquerda processa da borda para dentro; direita, de dentro para a borda.
-          const x = Math.round(x0 + ((side - 4) * l) / (LAYERS - 1));
-          const count = l === 0 || l === LAYERS - 1 ? 3 : 4 + Math.floor(Math.random() * 2);
-          layers.push(
-            Array.from({ length: count }, (_, i) => ({
-              x,
-              y: Math.round(top + 2 + ((bottom - top - 4) * (i + 0.5 + (Math.random() - 0.5) * 0.5)) / count),
-              layer: l,
-              a: 0,
-              out: [],
-            }))
-          );
-        }
-        for (let l = 0; l < LAYERS - 1; l++) {
-          for (const from of layers[l]) {
-            // Cada neurônio liga em 2 ou 3 da próxima camada.
-            const targets = [...layers[l + 1]].sort(() => Math.random() - 0.5).slice(0, 2 + Math.floor(Math.random() * 2));
-            for (const to of targets) {
-              const e: Edge = { to, cross: false, ...line([[from.x, from.y], [to.x, to.y]]) };
-              from.out.push(e);
-              edges.push(e);
-            }
+      // Camadas da borda esquerda à direita, espaçadas pela largura toda.
+      const count = Math.max(4, Math.round((cols - 4) / LAYER_GAP) + 1);
+      layers = Array.from({ length: count }, (_, l) => {
+        const baseX = 2 + ((cols - 5) * l) / (count - 1);
+        const n = Math.max(3, Math.round((rows - 4) / NEURON_GAP) + (Math.random() < 0.5 ? 0 : -1));
+        return Array.from({ length: n }, (_, i) => ({
+          // Um pouco fora da grade para não parecer tabela (as das bordas ficam na borda).
+          x: Math.round(baseX + (l === 0 || l === count - 1 ? 0 : (Math.random() - 0.5) * 4)),
+          y: Math.round(2 + ((rows - 4) * (i + 0.5 + (Math.random() - 0.5) * 0.6)) / n),
+          a: 0,
+          right: [],
+          left: [],
+        }));
+      });
+      for (let l = 0; l < count - 1; l++) {
+        const next = layers[l + 1];
+        for (const from of layers[l]) {
+          // Liga nos 2 mais próximos da próxima camada e, às vezes, em um terceiro.
+          const near = [...next].sort((p, q) => Math.abs(p.y - from.y) - Math.abs(q.y - from.y));
+          const targets = near.slice(0, 2);
+          if (Math.random() < 0.2 && near[2]) targets.push(near[2]);
+          for (const to of targets) {
+            const fwd: Edge = { to, ...line(from.x, from.y, to.x, to.y) };
+            from.right.push(fwd);
+            to.left.push(reversed(fwd, from));
+            edges.push(fwd);
           }
         }
-        return layers;
-      });
-      // Mensagens entre os agentes: da última camada de um para a primeira do outro, pela borda de cima ou de baixo.
-      for (const [a, b] of [[0, 1], [1, 0]] as const) {
-        const outs = nets[a][LAYERS - 1];
-        const ins = nets[b][0];
-        outs.forEach((from, i) => {
-          const to = ins[i % ins.length];
-          const yEdge = from.y < rows / 2 ? 1 : rows - 2;
-          const e: Edge = { to, cross: true, ...line([[from.x, from.y], [from.x, yEdge], [to.x, yEdge], [to.x, to.y]]) };
-          from.out.push(e);
-          edges.push(e);
-        });
+        // Ninguém fica sem entrada.
+        for (const to of next) {
+          if (to.left.length) continue;
+          const from = [...layers[l]].sort((p, q) => Math.abs(p.y - to.y) - Math.abs(q.y - to.y))[0];
+          const fwd: Edge = { to, ...line(from.x, from.y, to.x, to.y) };
+          from.right.push(fwd);
+          to.left.push(reversed(fwd, from));
+          edges.push(fwd);
+        }
       }
     }
 
@@ -149,42 +148,43 @@ export function AsciiBackdrop() {
       build();
     }
 
-    /** Neurônio dispara: acende e manda sinal adiante (nem sempre por todas as saídas). */
-    function fire(n: Neuron) {
+    /** Neurônio dispara: acende e manda sinal adiante no sentido em que veio (nem sempre por todas as saídas). */
+    function fire(n: Neuron, dir: 1 | -1) {
       n.a = 1;
-      for (const e of n.out) {
+      for (const e of dir === 1 ? n.right : n.left) {
         if (pulses.length >= MAX_PULSES) break;
-        if (e.cross ? Math.random() < 0.3 : Math.random() < 0.65) {
-          pulses.push({ edge: e, at: 0, speed: e.cross ? 0.55 : 0.7 + Math.random() * 0.4 });
-        }
+        if (Math.random() < 0.55) pulses.push({ edge: e, dir, at: 0, speed: 0.7 + Math.random() * 0.4 });
       }
     }
 
     function step(time: number) {
-      for (const net of nets) for (const layer of net) for (const n of layer) n.a *= 0.93;
+      for (const layer of layers) for (const n of layer) n.a *= 0.93;
 
-      // Uma entrada nova de vez em quando, em um dos dois agentes.
-      if (time - lastSpawn > 0.55) {
+      // Um sinal novo de vez em quando, entrando por uma das bordas.
+      if (time - lastSpawn > 0.4) {
         lastSpawn = time;
-        const inputs = nets[Math.random() < 0.5 ? 0 : 1][0];
-        fire(inputs[Math.floor(Math.random() * inputs.length)]);
+        const fromLeft = Math.random() < 0.5;
+        const edge = layers[fromLeft ? 0 : layers.length - 1];
+        fire(edge[Math.floor(Math.random() * edge.length)], fromLeft ? 1 : -1);
       }
 
       if (mouse.x >= 0) {
-        for (const net of nets)
-          for (const layer of net)
-            for (const n of layer)
-              if (n.a < 0.15 && Math.hypot(n.x - mouse.x, (n.y - mouse.y) * 1.6) < 3) fire(n);
+        for (const layer of layers)
+          for (const n of layer)
+            if (n.a < 0.15 && Math.hypot(n.x - mouse.x, (n.y - mouse.y) * 1.6) < 3) {
+              fire(n, 1);
+              fire(n, -1);
+            }
       }
 
-      const arrived: Neuron[] = [];
+      const arrived: [Neuron, 1 | -1][] = [];
       pulses = pulses.filter((p) => {
         p.at += p.speed;
         if (p.at < p.edge.path.length / 2) return true;
-        arrived.push(p.edge.to);
+        arrived.push([p.edge.to, p.dir]);
         return false;
       });
-      for (const n of arrived) if (n.a < 0.5) fire(n);
+      for (const [n, dir] of arrived) if (n.a < 0.5) fire(n, dir);
     }
 
     function put(ch: string, x: number, y: number, alpha: number) {
@@ -197,21 +197,14 @@ export function AsciiBackdrop() {
       ctx!.clearRect(0, 0, width, height);
       ctx!.fillStyle = color;
 
-      // Ligações: traço fino; as mensagens entre agentes, pontilhadas.
-      for (const e of edges) {
-        for (let i = 0; i < e.chars.length; i++) {
-          if (e.cross) {
-            if (i % 2) put("·", e.path[i * 2], e.path[i * 2 + 1], 0.25);
-          } else put(e.chars[i], e.path[i * 2], e.path[i * 2 + 1], 0.2);
-        }
-      }
+      // Ligações: traço fino.
+      for (const e of edges) for (let i = 0; i < e.chars.length; i++) put(e.chars[i], e.path[i * 2], e.path[i * 2 + 1], 0.16);
 
       // Sinais: cabeça forte e um rastro curto.
       for (const p of pulses) {
         const head = Math.floor(p.at);
         const len = p.edge.path.length / 2;
-        const trail = p.edge.cross ? 5 : 3;
-        for (let k = trail; k >= 0; k--) {
+        for (let k = 3; k >= 0; k--) {
           const i = head - k;
           if (i < 0 || i >= len) continue;
           const ch = k === 0 ? "•" : k === 1 ? "∙" : "·";
@@ -220,9 +213,8 @@ export function AsciiBackdrop() {
       }
 
       // Neurônios: vazio em repouso, cheio e brilhante quando disparam.
-      for (const net of nets)
-        for (const layer of net)
-          for (const n of layer) put(n.a > 0.6 ? "◉" : n.a > 0.2 ? "●" : "○", n.x, n.y, 0.5 + 0.5 * n.a);
+      for (const layer of layers)
+        for (const n of layer) put(n.a > 0.6 ? "◉" : n.a > 0.2 ? "●" : "○", n.x, n.y, 0.5 + 0.5 * n.a);
 
       ctx!.globalAlpha = 1;
     }
