@@ -378,7 +378,8 @@ export class EvalRunnerProcessor extends WorkerHost {
       return { verdict: null, error: (e as Error).message || 'Erro desconhecido', costUsd };
     }
     const verdict = parseVerdict(text, model, spec.rubric);
-    if (!verdict) this.logger.warn(`juiz ${model} respondeu fora do formato: ${text.slice(0, 200)}`);
+    // Sem o texto: o juiz pode repetir trechos da conversa (canal privado, DM).
+    if (!verdict) this.logger.warn(`juiz ${model} respondeu fora do formato (${text.length} caracteres, ${text.includes('{') ? 'com' : 'sem'} JSON)`);
     return { verdict, error: verdict ? undefined : 'resposta fora do formato', costUsd };
   }
 
