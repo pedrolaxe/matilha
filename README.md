@@ -32,7 +32,16 @@ pnpm dev
 | `pnpm db:up` / `db:down` | Sobe ou derruba Postgres e Redis |
 | `pnpm db:migrate` | `prisma migrate dev` (cria/aplica migrations) |
 | `pnpm db:seed` | Super admin, empresa "Studio 1001", equipe fictícia, 4 agentes e canais |
+| `pnpm db:backup` | Backup do banco em `P:\Backups\agent-central` (guarda os 30 mais recentes) |
+| `pnpm db:restore` | Restaura um backup num banco à parte; com `--aplicar`, ele vira o banco da central |
 | `pnpm db:studio` | Prisma Studio |
 | `pnpm lint` / `typecheck` / `build` | Em todos os pacotes |
 
-Testes da API: `pnpm --filter api test` (unitários) e `pnpm --filter api test:e2e` (exige o Postgres rodando).
+## Backup e restauração
+
+- O backup roda todo dia às 13h pela tarefa "Agent Central - backup do banco" do Agendador do Windows (ou quando o PC ligar, se estava desligado), se o Docker abrir em até 5 minutos. O resultado fica em `backup.log`, na pasta dos backups. `BACKUP_DIR` e `BACKUP_KEEP` mudam a pasta e a quantidade.
+- Guarde o `api/.env` em outro lugar seguro: sem a mesma `APP_ENCRYPTION_KEY`, o backup volta, mas as chaves e os tokens das integrações não abrem.
+- Para restaurar: `pnpm db:up`, pare o `pnpm dev` e rode `pnpm db:restore --aplicar` (usa o mais recente; ou passe o caminho do `.dump`). O banco de antes é renomeado para `agent_central_antes_<data>`, não apagado. Em uma máquina nova, faça isso no lugar de `db:migrate` e `db:seed`.
+- O Redis não entra no backup: guarda só filas, cache e presença. As rotinas voltam ao agendador quando a API sobe.
+
+Testes da API: `pnpm --filter api test` (unitários) e `pnpm --filter api test:e2e` (exige o Postgres e o Redis rodando; usa um banco próprio, `agent_central_e2e`).
