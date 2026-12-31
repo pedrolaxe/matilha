@@ -269,7 +269,7 @@ function EventBlock({ event, runsLoaded, onEdit }: { event: CalendarEvent; runsL
   const { routine } = event;
   const { agent } = routine;
   const state = situation(event, runsLoaded);
-  const reply = event.runs.findLast((r) => r.messageId)?.messageId;
+  const reply = event.runs.findLast((r) => r.messageId && r.channelId === routine.channelId)?.messageId;
   const muted = event.past || !isActive(routine);
   const time = formatMinutes(event.minutes);
 

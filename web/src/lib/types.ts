@@ -418,6 +418,8 @@ export interface CalendarRoutine extends AgentRoutine {
 export interface RoutineRun {
   id: string;
   routineId: string;
+  /** Onde rodou: pode não ser mais o canal da rotina. */
+  channelId: string;
   /** Resposta do agente. */
   messageId: string | null;
   status: "QUEUED" | "RUNNING" | "DONE" | "ERROR" | "CANCELLED";

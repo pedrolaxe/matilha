@@ -122,10 +122,12 @@ export class AutomationService implements OnApplicationBootstrap {
   }
 
   /** Agenda: o que já rodou no período (no horário ou pelo "rodar agora"). */
-  listRoutineRuns(from: Date, to: Date) {
+  async listRoutineRuns(from: Date, to: Date) {
+    // Vale o canal em que a execução aconteceu: a rotina pode ter saído de um canal privado para um público.
+    const channels = await this.db.client.channel.findMany({ where: this.visibleChannel(), select: { id: true } });
     return this.db.client.agentRun.findMany({
-      where: { createdAt: { gte: from, lt: to }, routine: { channel: this.visibleChannel() } },
-      select: { id: true, routineId: true, messageId: true, status: true, error: true, createdAt: true },
+      where: { createdAt: { gte: from, lt: to }, channelId: { in: channels.map((c) => c.id) }, routine: { channel: this.visibleChannel() } },
+      select: { id: true, routineId: true, channelId: true, messageId: true, status: true, error: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
       take: 1000,
     });

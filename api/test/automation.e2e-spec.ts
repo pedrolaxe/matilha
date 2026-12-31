@@ -118,6 +118,17 @@ describe('Agentes proativos (e2e)', () => {
     // Canal privado sem a Ana: nem a rotina nem a execução aparecem para ela.
     expect(((await as('ana').get('/routines').expect(200)).body as { id: string }[]).some((r) => r.id === id)).toBe(false);
     expect(((await as('ana').get(`/routines/runs?${range}`).expect(200)).body as { routineId: string }[]).some((r) => r.routineId === id)).toBe(false);
+    // A rotina vai para um canal público: a Ana passa a ver a rotina, mas não o que rodou no canal privado.
+    const pub = (await as('pedro').post('/channels', { name: `e2e-pub-${Date.now().toString(36)}`, kind: 'PUBLIC', memberIds: [] }).expect(201)).body.id as string;
+    try {
+      await as('pedro').patch(`/routines/${id}`, { channelId: pub }).expect(200);
+      expect(((await as('ana').get('/routines').expect(200)).body as { id: string }[]).some((r) => r.id === id)).toBe(true);
+      expect(((await as('ana').get(`/routines/runs?${range}`).expect(200)).body as { routineId: string }[]).some((r) => r.routineId === id)).toBe(false);
+      expect(((await as('pedro').get(`/routines/runs?${range}`).expect(200)).body as { routineId: string }[]).some((r) => r.routineId === id)).toBe(true);
+      await as('pedro').patch(`/routines/${id}`, { channelId: ids.channel }).expect(200);
+    } finally {
+      await prisma.channel.deleteMany({ where: { id: pub } });
+    }
 
     await as('pedro').patch(`/routines/${id}`, { enabled: false }).expect(200);
     expect((await queue.getJobSchedulers()).some((s) => s.key === id)).toBe(false);
