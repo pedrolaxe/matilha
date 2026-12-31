@@ -145,7 +145,7 @@ export interface ChatMessage {
   parentId: string | null;
   authorType: "USER" | "AGENT" | "SYSTEM";
   user: UserBrief | null;
-  agent: { id: string; name: string; slug: string; color: string; icon?: string | null; avatarUrl: string | null } | null;
+  agent: { id: string; name: string; slug: string; color: string; avatarUrl: string | null } | null;
   content: string;
   mentions: Mention[];
   status: "DONE" | "STREAMING" | "ERROR";
@@ -201,7 +201,6 @@ export interface Agent {
   slug: string;
   description: string | null;
   color: string;
-  icon: string | null;
   avatarUrl: string | null;
   model: string;
   isActive: boolean;
@@ -364,7 +363,7 @@ export interface SearchResults {
   messages: SearchMessageHit[];
   channels: { id: string; name: string; kind: "PUBLIC" | "PRIVATE"; topic: string | null }[];
   people: { id: string; name: string; avatarUrl: string | null; role: string; title: string | null }[];
-  agents: { id: string; name: string; slug: string; color: string; icon?: string | null; description: string | null }[];
+  agents: { id: string; name: string; slug: string; color: string; description: string | null }[];
 }
 
 export type NotifyLevel = "ALL" | "MENTIONS" | "NONE";

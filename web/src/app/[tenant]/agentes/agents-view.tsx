@@ -80,7 +80,7 @@ export function AgentsView() {
                       <TableRow key={agent.id} className={agent.isActive ? undefined : "opacity-60"}>
                         <TableCell>
                           <Link href={`/${slug}/agentes/${agent.slug}`} className="flex items-center gap-3">
-                            <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} size="sm" />
+                            <AgentAvatar color={agent.color} size="sm" />
                             <div className="grid min-w-0">
                               <span className="flex items-center gap-2 font-medium" style={{ color: agent.color }}>
                                 {agent.name}

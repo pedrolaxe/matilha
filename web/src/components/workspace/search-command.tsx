@@ -153,7 +153,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
             <CommandGroup heading="Agentes">
               {data.agents.map((a) => (
                 <CommandItem key={a.id} value={`agent:${a.id}`} onSelect={() => go(`/${slug}/agentes/${a.slug}`)}>
-                  <AgentAvatar name={a.name} color={a.color} icon={a.icon} size="sm" />
+                  <AgentAvatar color={a.color} size="sm" />
                   <span>{a.name}</span>
                   {a.description && <span className="truncate text-muted-foreground">{a.description}</span>}
                 </CommandItem>

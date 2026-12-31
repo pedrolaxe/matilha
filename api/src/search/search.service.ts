@@ -125,7 +125,7 @@ export class SearchService {
           { description: { contains: q, mode: 'insensitive' } },
         ],
       },
-      select: { id: true, name: true, slug: true, color: true, icon: true, description: true },
+      select: { id: true, name: true, slug: true, color: true, description: true },
       orderBy: { name: 'asc' },
       take: PER_GROUP,
     });

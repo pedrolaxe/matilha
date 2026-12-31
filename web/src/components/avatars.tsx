@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { AgentMascot, isAgentMascot } from "@/components/agent-mascots";
+import { AgentWolf } from "@/components/agent-wolf";
 import { cn } from "@/lib/utils";
 
 export function initials(name: string) {
@@ -29,29 +29,25 @@ export function UserAvatar({
 }
 
 /**
- * Avatar do agente: a cor dele é a identidade nas conversas, com o mascote em
- * pixel art (ou as iniciais, sem mascote). A cor vem do banco (hex), por isso o estilo inline.
+ * Avatar do agente: o lobinho na cor dele, que é a identidade nas conversas (o nome
+ * vem sempre ao lado). A cor vem do banco (hex), por isso o estilo inline.
  */
 export function AgentAvatar({
-  name,
   color,
-  icon,
   size = "default",
   className,
 }: {
-  name: string;
   color: string;
-  icon?: string | null;
   size?: "default" | "sm" | "lg";
   className?: string;
 }) {
   return (
     <Avatar size={size} className={cn("rounded-md after:rounded-md", className)}>
       <AvatarFallback
-        className="rounded-md font-semibold text-white"
+        className="rounded-md"
         style={{ backgroundColor: color, backgroundImage: "linear-gradient(to bottom, rgb(255 255 255 / 0.18), rgb(0 0 0 / 0.12))" }}
       >
-        {isAgentMascot(icon) ? <AgentMascot mascot={icon} color={color} className="size-full" /> : initials(name)}
+        <AgentWolf color={color} className="size-full" />
       </AvatarFallback>
     </Avatar>
   );

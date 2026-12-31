@@ -10,7 +10,6 @@ export interface AgentInput {
   slug?: string;
   description?: string | null;
   color: string;
-  icon?: string | null;
   systemPrompt: string;
   model: string;
   temperature: number;
@@ -26,7 +25,6 @@ export const agentBrief = {
   slug: true,
   description: true,
   color: true,
-  icon: true,
   avatarUrl: true,
   model: true,
   isActive: true,

@@ -122,7 +122,7 @@ export const MessageItem = memo(function MessageItem({
       <MessageAvatar className={cn("rounded-md bg-transparent", bubble ? "self-end mb-5" : "self-start", compact && !bubble && "h-0")}>
         {(!compact || bubble) &&
           (agent ? (
-            <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} />
+            <AgentAvatar color={agent.color} />
           ) : message.user ? (
             <UserProfilePopover
               user={message.user}

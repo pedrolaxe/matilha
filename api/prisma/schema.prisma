@@ -147,7 +147,7 @@ model Agent {
   description      String?
   color            String // hex, ex.: #22c55e
   /// Ícone em pixel art (chave da lista do front, ex.: fantasma); null = iniciais.
-  icon             String?
+  icon             String? // sem uso desde que todos os agentes viraram o mesmo lobinho
   avatarUrl        String?
   systemPrompt     String
   model            String // id do modelo no OpenRouter

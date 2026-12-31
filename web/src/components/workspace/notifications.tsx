@@ -267,7 +267,7 @@ function NotificationRow({
     >
       <div className="relative mt-0.5 shrink-0">
         {isAgent ? (
-          <AgentAvatar name={name} color={who?.color ?? "#8b5cf6"} icon={who?.icon} />
+          <AgentAvatar color={who?.color ?? "#8b5cf6"} />
         ) : (
           <UserAvatar name={name} avatarUrl={who?.avatarUrl} />
         )}

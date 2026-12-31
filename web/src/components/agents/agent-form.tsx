@@ -14,8 +14,7 @@ import { Message, MessageAvatar, MessageContent, MessageHeader } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AgentAvatar, initials } from "@/components/avatars";
-import { AGENT_MASCOTS, AgentMascot, MASCOT_KEYS, isAgentMascot, type AgentMascotKey } from "@/components/agent-mascots";
+import { AgentAvatar } from "@/components/avatars";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { cacheShare, type Agent, type AgentDetail, type Integration } from "@/lib/types";
 import type { AgentTemplate } from "./agent-templates";
@@ -52,7 +51,6 @@ type FormState = {
   slug: string;
   description: string;
   color: string;
-  icon: AgentMascotKey | null;
   systemPrompt: string;
   model: string;
   temperature: string;
@@ -83,7 +81,6 @@ export function AgentForm({
     slug: agent?.slug ?? toSlug(template?.name ?? ""),
     description: agent?.description ?? template?.description ?? "",
     color: agent?.color ?? template?.color ?? AGENT_COLORS[4],
-    icon: isAgentMascot(agent?.icon) ? agent.icon : null,
     systemPrompt: agent?.systemPrompt ?? template?.systemPrompt ?? "",
     model: agent?.model ?? defaultModel,
     temperature: String(agent?.temperature ?? template?.temperature ?? 0.7),
@@ -103,7 +100,6 @@ export function AgentForm({
         slug: form.slug.trim() || undefined,
         description: form.description.trim() || null,
         color: form.color,
-        icon: form.icon,
         systemPrompt: form.systemPrompt.trim(),
         model: form.model.trim(),
         temperature: Number(form.temperature),
@@ -213,29 +209,7 @@ export function AgentForm({
                   onChange={(e) => set("color", e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`)}
                 />
               </div>
-              <FieldDescription>É pela cor que a equipe reconhece o agente nas conversas.</FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel>Mascote</FieldLabel>
-              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Mascote do agente">
-                {[null, ...MASCOT_KEYS].map((key) => (
-                  <button
-                    key={key ?? "iniciais"}
-                    type="button"
-                    role="radio"
-                    aria-checked={form.icon === key}
-                    aria-label={key ? AGENT_MASCOTS[key].label : "Iniciais do nome"}
-                    title={key ? AGENT_MASCOTS[key].label : "Iniciais do nome"}
-                    className="flex size-12 items-center justify-center overflow-hidden rounded-md text-sm font-semibold text-white ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground"
-                    style={{ backgroundColor: previewColor }}
-                    onClick={() => set("icon", key)}
-                  >
-                    {key ? <AgentMascot mascot={key} color={previewColor} className="size-full" /> : initials(form.name || "Agente")}
-                  </button>
-                ))}
-              </div>
-              <FieldDescription>O mascote usa a cor do agente. Sem mascote, aparecem as iniciais do nome.</FieldDescription>
+              <FieldDescription>É a cor do lobinho dele, e é por ela que a equipe reconhece o agente nas conversas.</FieldDescription>
             </Field>
 
             <FieldSeparator />
@@ -356,7 +330,7 @@ export function AgentForm({
           <CardContent>
             <Message className="py-1">
               <MessageAvatar className="rounded-md self-start bg-transparent">
-                <AgentAvatar name={form.name || "Agente"} color={previewColor} icon={form.icon} />
+                <AgentAvatar color={previewColor} />
               </MessageAvatar>
               <MessageContent className="gap-1">
                 <MessageHeader className="gap-2 px-0 text-sm">

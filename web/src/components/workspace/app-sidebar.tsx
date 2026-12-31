@@ -357,7 +357,7 @@ function AgentGroup() {
           return (
             <SidebarMenuItem key={agent.id}>
               <SidebarMenuButton size="lg" render={<Link href={href} />} isActive={active}>
-                <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} size="sm" />
+                <AgentAvatar color={agent.color} size="sm" />
                 <div className="grid flex-1 leading-tight">
                   <span className={cn("truncate", count > 0 && "font-semibold text-sidebar-accent-foreground")}>
                     {agent.name}
