@@ -1,10 +1,10 @@
 ---
-title: Agent Central — "Slack" de pessoas e agentes de IA
+title: Matilha (antes, Agent Central) — "Slack" de pessoas e agentes de IA
 created: 2026-11-23
 status: ativo
 ---
 
-# Agent Central — plano
+# Matilha — plano
 
 Um workspace no estilo Slack em que **pessoas da equipe (PO, devs, QA, tech lead) e agentes de IA** conversam nos mesmos canais. Cada agente tem uma cor própria, que o identifica nas conversas. Há canais, threads, mensagens diretas entre pessoas, um canal privado com cada agente, uma página de tarefas (que passa a ser o Jira quando a integração está ligada) e uma página de integrações com plugins que podem ser ligados e desligados. O backend é multi-tenant: o super admin cria empresas.
 

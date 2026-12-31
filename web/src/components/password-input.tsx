@@ -5,10 +5,10 @@ import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 
 /** Campo de senha com o olhinho para mostrar/esconder o que foi digitado. */
-export function PasswordInput(props: Omit<React.ComponentProps<"input">, "type">) {
+export function PasswordInput({ className, ...props }: Omit<React.ComponentProps<"input">, "type">) {
   const [visible, setVisible] = useState(false);
   return (
-    <InputGroup>
+    <InputGroup className={className}>
       <InputGroupInput {...props} type={visible ? "text" : "password"} />
       <InputGroupAddon align="inline-end">
         <InputGroupButton

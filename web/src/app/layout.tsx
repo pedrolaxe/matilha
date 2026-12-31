@@ -17,8 +17,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Agent Central",
-  description: "Pessoas e agentes de IA conversando no mesmo workspace",
+  title: "Matilha",
+  description: "Ninguém caça sozinho. Pessoas e agentes de IA no mesmo workspace.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

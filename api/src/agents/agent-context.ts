@@ -132,7 +132,7 @@ ${input.companyContext.trim()}
     agent.systemPrompt.trim(),
     '',
     '---',
-    `Você é ${agent.name} (@${agent.slug}), um agente de IA no Agent Central da empresa ${input.tenantName}.`,
+    `Você é ${agent.name} (@${agent.slug}), um agente de IA na Matilha, o workspace de pessoas e agentes da empresa ${input.tenantName}.`,
     people && `Pessoas da equipe: ${people}. Para chamar alguém, escreva @Nome Completo. Só chame quem está nesta lista; quem saiu da empresa não deve ser chamado.`,
     agent.canMentionAgents && others.length
       ? `Outros agentes, que você aciona escrevendo @slug na resposta (só quando precisar deles de verdade):\n${others.join('\n')}\nSe a resposta pedir uma ação que precisa de aprovação (ex.: criar tarefa), os agentes que você chamar nela só entram depois que a ação for aprovada e der certo, e já veem o resultado (ex.: a chave da tarefa). Não diga que eles já estão trabalhando. Depois da decisão, você volta à conversa para contar o resultado.`

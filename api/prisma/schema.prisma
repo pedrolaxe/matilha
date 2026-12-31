@@ -1,4 +1,4 @@
-// Agent Central — modelo de dados (ver PLANO.md, seção 3).
+// Matilha — modelo de dados (ver PLANO.md, seção 3).
 // Toda tabela de negócio carrega tenantId; o filtro por empresa é aplicado
 // por uma extensão do Prisma a partir do contexto do request (Fase 1).
 

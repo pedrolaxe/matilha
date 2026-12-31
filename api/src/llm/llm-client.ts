@@ -116,7 +116,7 @@ export class OpenRouterClient extends LlmClient {
       headers: {
         Authorization: `Bearer ${req.apiKey}`,
         'Content-Type': 'application/json',
-        'X-Title': 'Agent Central',
+        'X-Title': 'Matilha',
       },
       body: JSON.stringify({
         model: req.model,

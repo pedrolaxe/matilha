@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -49,13 +48,12 @@ function SignIn({ onChangePassword }: { onChangePassword: () => void }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Entrar</CardTitle>
-        <CardDescription>Use o e-mail e a senha da sua conta.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={onSubmit}>
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-2">
+        <h1 className="text-3xl font-semibold tracking-tight">Entrar</h1>
+        <p className="text-muted-foreground">Use o e-mail e a senha da sua conta.</p>
+      </header>
+      <form onSubmit={onSubmit}>
           <FieldGroup>
             {error && (
               <Alert variant="destructive">
@@ -64,25 +62,24 @@ function SignIn({ onChangePassword }: { onChangePassword: () => void }) {
             )}
             <Field>
               <FieldLabel htmlFor="email">E-mail</FieldLabel>
-              <Input id="email" name="email" type="email" autoComplete="email" required autoFocus />
+              <Input className="h-11" id="email" name="email" type="email" autoComplete="email" required autoFocus />
             </Field>
             <Field>
               <FieldLabel htmlFor="password">Senha</FieldLabel>
-              <PasswordInput id="password" name="password" autoComplete="current-password" required />
+              <PasswordInput className="h-11" id="password" name="password" autoComplete="current-password" required />
             </Field>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" className="h-11" disabled={pending}>
               {pending && <Spinner data-icon="inline-start" />}
               Entrar
             </Button>
           </FieldGroup>
         </form>
-      </CardContent>
-      <CardFooter className="justify-center">
+      <footer className="flex justify-center">
         <Button type="button" variant="link" size="sm" onClick={onChangePassword}>
           Alterar senha
         </Button>
-      </CardFooter>
-    </Card>
+      </footer>
+    </div>
   );
 }
 
@@ -117,13 +114,12 @@ function ChangePassword({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Alterar senha</CardTitle>
-        <CardDescription>Informe a senha atual e escolha uma nova. Você entra em seguida.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={onSubmit}>
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-2">
+        <h1 className="text-3xl font-semibold tracking-tight">Alterar senha</h1>
+        <p className="text-muted-foreground">Informe a senha atual e escolha uma nova. Você entra em seguida.</p>
+      </header>
+      <form onSubmit={onSubmit}>
           <FieldGroup>
             {error && (
               <Alert variant="destructive">
@@ -132,34 +128,33 @@ function ChangePassword({ onBack }: { onBack: () => void }) {
             )}
             <Field>
               <FieldLabel htmlFor="change-email">E-mail</FieldLabel>
-              <Input id="change-email" name="email" type="email" autoComplete="email" required autoFocus />
+              <Input className="h-11" id="change-email" name="email" type="email" autoComplete="email" required autoFocus />
             </Field>
             <Field>
               <FieldLabel htmlFor="change-current">Senha atual</FieldLabel>
-              <PasswordInput id="change-current" name="currentPassword" autoComplete="current-password" required />
+              <PasswordInput className="h-11" id="change-current" name="currentPassword" autoComplete="current-password" required />
             </Field>
             <Field>
               <FieldLabel htmlFor="change-new">Nova senha</FieldLabel>
-              <PasswordInput id="change-new" name="newPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
+              <PasswordInput className="h-11" id="change-new" name="newPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
               <FieldDescription>Pelo menos {MIN_PASSWORD} caracteres.</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="change-confirm">Confirmar nova senha</FieldLabel>
-              <PasswordInput id="change-confirm" name="confirmPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
+              <PasswordInput className="h-11" id="change-confirm" name="confirmPassword" autoComplete="new-password" minLength={MIN_PASSWORD} required />
             </Field>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" className="h-11" disabled={pending}>
               {pending && <Spinner data-icon="inline-start" />}
               Alterar e entrar
             </Button>
           </FieldGroup>
         </form>
-      </CardContent>
-      <CardFooter className="flex-col gap-1">
+      <footer className="flex flex-col items-center gap-1">
         <Button type="button" variant="link" size="sm" onClick={onBack}>
           Voltar para o login
         </Button>
         <p className="text-center text-xs text-muted-foreground">Esqueceu a senha? Fale com o administrador da plataforma.</p>
-      </CardFooter>
-    </Card>
+      </footer>
+    </div>
   );
 }
