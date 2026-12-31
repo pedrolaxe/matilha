@@ -43,6 +43,8 @@ interface RawIssue {
   userCount?: number;
   firstSeen: string;
   lastSeen: string;
+  /** Desde sempre; os campos de cima, na listagem, contam só o período da busca. */
+  lifetime?: { count?: string | number; firstSeen?: string } | null;
   permalink?: string;
   project?: { id: string; slug: string };
   metadata?: { type?: string; value?: string; filename?: string; function?: string };
@@ -184,7 +186,7 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
     {
       name: 'sentry_summary',
       description:
-        'Resumo dos erros do Sentry por projeto, em produção e homologação: erros em aberto, novos nas últimas 24h e os mais frequentes (só nível error/fatal). Projeto sem produção nem homologação (ex.: só development) aparece com o ambiente que tiver. Bom para "o que quebrou?".',
+        'Resumo dos erros do Sentry por projeto, em produção e homologação: erros em aberto, novos nas últimas 24h e os mais frequentes (só nível error/fatal). Projeto sem produção nem homologação (ex.: só development) aparece com o ambiente que tiver. Bom para "o que quebrou?". Em cada issue, events e users valem só para o período em countedIn; totalEvents e firstSeen são desde o início (só é nova se firstSeen for das últimas 24h); para o volume de 24h use sentry_list_issues com period 24h.',
       requiresApproval: false,
       parameters: {
         type: 'object',
@@ -248,17 +250,18 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
         ]
           .filter(Boolean)
           .join(' ');
+        const period = ['24h', '7d', '14d'].includes(str(args.period)) ? str(args.period) : '14d';
         const params = new URLSearchParams({
           query,
           sort: ['new', 'freq', 'date', 'user'].includes(str(args.sort)) ? str(args.sort) : 'freq',
-          statsPeriod: ['24h', '7d', '14d'].includes(str(args.period)) ? str(args.period) : '14d',
+          statsPeriod: period,
           limit: '20',
         });
         for (const p of projects) params.append('project', p.id);
         if (str(args.environment)) params.set('environment', str(args.environment));
         const { body } = await this.api<RawIssue[]>(cfg, `/issues/?${params}`);
         const repoOf = new Map(projects.map((p) => [p.id, p.repo]));
-        return body.map((i) => ({ ...this.issue(i), repo: i.project ? (repoOf.get(i.project.id) ?? null) : null }));
+        return body.map((i) => ({ ...this.issue(i, `últimos ${period}`), repo: i.project ? (repoOf.get(i.project.id) ?? null) : null }));
       },
     },
     {
@@ -281,7 +284,7 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
         const event = await this.api<RawEvent>(cfg, `/issues/${id}/events/latest/`).catch(() => null);
         const repo = projects.find((p) => p.id === issue.body.project?.id || p.slug === issue.body.project?.slug)?.repo ?? null;
         return {
-          ...this.issue(issue.body),
+          ...this.issue(issue.body, 'desde o início'),
           repo,
           status: issue.body.status ?? null,
           where: issue.body.metadata?.filename ? `${issue.body.metadata.filename}${issue.body.metadata.function ? ` em ${issue.body.metadata.function}` : ''}` : null,
@@ -323,8 +326,8 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
       // x-hits é o total da busca; sem ele, o tamanho da página.
       openErrors: errors.hits ?? errors.body.length,
       new24h: fresh.hits ?? fresh.body.length,
-      top: errors.body.map((i) => this.issue(i)),
-      newest: fresh.body.map((i) => this.issue(i)),
+      top: errors.body.map((i) => this.issue(i, 'últimos 14 dias')),
+      newest: fresh.body.map((i) => this.issue(i, 'últimas 24h')),
     };
   }
 
@@ -335,7 +338,8 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
     return found?.body?.groupId ?? null;
   }
 
-  private issue(i: RawIssue) {
+  /** Na listagem o Sentry conta só o período da busca: sem dizer qual, o modelo lê 14 dias como 24h e issue antiga como nova. */
+  private issue(i: RawIssue, countedIn: string) {
     return {
       id: i.id,
       shortId: i.shortId,
@@ -343,8 +347,10 @@ export class SentryPlugin implements IntegrationPlugin<SentryConfig> {
       culprit: i.culprit ?? null,
       level: i.level ?? 'error',
       events: Number(i.count ?? 0),
+      countedIn,
+      totalEvents: Number(i.lifetime?.count ?? i.count ?? 0),
       users: i.userCount ?? 0,
-      firstSeen: i.firstSeen,
+      firstSeen: i.lifetime?.firstSeen ?? i.firstSeen,
       lastSeen: i.lastSeen,
       project: i.project?.slug ?? null,
       url: i.permalink ?? null,

@@ -26,6 +26,7 @@ function issue(id: string, shortId: string, title: string) {
     count: '120',
     userCount: 33,
     firstSeen: '2026-11-28T08:00:00Z',
+    lifetime: { count: '900', firstSeen: '2026-10-01T08:00:00Z' },
     lastSeen: '2026-11-28T10:00:00Z',
     permalink: `https://arco-vf.sentry.io/issues/${id}/`,
     project: { id: '11', slug: 'now-front' },
@@ -170,7 +171,7 @@ describe('Sentry (e2e)', () => {
 
     calls.length = 0;
     const list = (await run('sentry_list_issues', { query: 'TypeError', sort: 'new' })) as { shortId: string; repo: string | null }[];
-    expect(list).toEqual([expect.objectContaining({ shortId: 'NOW-FRONT-1A3', repo: 'relacionamento-cliente.now.front.frontend', events: 120, users: 33 })]);
+    expect(list).toEqual([expect.objectContaining({ shortId: 'NOW-FRONT-1A3', repo: 'relacionamento-cliente.now.front.frontend', events: 120, users: 33, countedIn: expect.stringMatching(/^últimos (24h|7d|14d)$/), totalEvents: 900, firstSeen: '2026-10-01T08:00:00Z' })]);
     const listCall = new URL(calls.find((c) => c.includes('/issues/?'))!, 'http://x');
     expect(listCall.searchParams.getAll('project')).toEqual(['11', '12']); // só os configurados
     expect(listCall.searchParams.get('query')).toBe('is:unresolved level:[error,fatal] TypeError');

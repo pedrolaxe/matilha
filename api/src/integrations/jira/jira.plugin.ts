@@ -134,7 +134,7 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   readonly tools: AgentTool<JiraConfig>[] = [
     {
       name: 'jira_search',
-      description: 'Procura issues no Jira por texto livre ou JQL. Devolve chave, título, status, responsável e link.',
+      description: 'Procura issues no Jira por texto livre ou JQL. Devolve chave, título, status, responsável e link, no máximo 20 por busca: se vier a quantidade pedida, pode haver mais. Para contar ou listar tudo, divida em buscas menores (ex.: uma por status).',
       requiresApproval: false,
       parameters: {
         type: 'object',
