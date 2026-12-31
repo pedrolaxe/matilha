@@ -20,7 +20,10 @@ const agentSchema = z.object({
   description: z.string().trim().max(160).nullish(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i, 'Cor em hex, ex.: #22c55e'),
   /** Ícone em pixel art; null = iniciais do nome. */
-  icon: z.enum(['fantasma', 'robo', 'alien', 'gato', 'coracao', 'raio']).nullish(),
+  // Mascote do agente: as mesmas chaves de web/src/components/agent-mascots.tsx.
+  icon: z
+    .enum(['gato', 'cachorro', 'raposa', 'coruja', 'panda', 'sapo', 'coelho', 'pinguim', 'polvo', 'dragao', 'robo', 'fantasma', 'alien'])
+    .nullish(),
   systemPrompt: z.string().trim().min(10).max(8000),
   model: z.string().trim().min(3).max(120),
   temperature: z.number().min(0).max(2).default(0.7),

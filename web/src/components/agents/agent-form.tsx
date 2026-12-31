@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AgentAvatar, initials } from "@/components/avatars";
-import { AGENT_ICONS, AgentIconGlyph, type AgentIconKey } from "@/components/agent-icons";
+import { AGENT_MASCOTS, AgentMascot, MASCOT_KEYS, isAgentMascot, type AgentMascotKey } from "@/components/agent-mascots";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { cacheShare, type Agent, type AgentDetail, type Integration } from "@/lib/types";
 import type { AgentTemplate } from "./agent-templates";
@@ -52,7 +52,7 @@ type FormState = {
   slug: string;
   description: string;
   color: string;
-  icon: AgentIconKey | null;
+  icon: AgentMascotKey | null;
   systemPrompt: string;
   model: string;
   temperature: string;
@@ -83,7 +83,7 @@ export function AgentForm({
     slug: agent?.slug ?? toSlug(template?.name ?? ""),
     description: agent?.description ?? template?.description ?? "",
     color: agent?.color ?? template?.color ?? AGENT_COLORS[4],
-    icon: (agent?.icon as AgentIconKey | null | undefined) ?? null,
+    icon: isAgentMascot(agent?.icon) ? agent.icon : null,
     systemPrompt: agent?.systemPrompt ?? template?.systemPrompt ?? "",
     model: agent?.model ?? defaultModel,
     temperature: String(agent?.temperature ?? template?.temperature ?? 0.7),
@@ -217,25 +217,25 @@ export function AgentForm({
             </Field>
 
             <Field>
-              <FieldLabel>Ícone</FieldLabel>
-              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Ícone do agente">
-                {([null, ...Object.keys(AGENT_ICONS)] as (AgentIconKey | null)[]).map((key) => (
+              <FieldLabel>Mascote</FieldLabel>
+              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Mascote do agente">
+                {[null, ...MASCOT_KEYS].map((key) => (
                   <button
                     key={key ?? "iniciais"}
                     type="button"
                     role="radio"
                     aria-checked={form.icon === key}
-                    aria-label={key ? AGENT_ICONS[key].label : "Iniciais do nome"}
-                    title={key ? AGENT_ICONS[key].label : "Iniciais do nome"}
-                    className="flex size-9 items-center justify-center rounded-md p-1 text-xs font-semibold text-white ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground"
+                    aria-label={key ? AGENT_MASCOTS[key].label : "Iniciais do nome"}
+                    title={key ? AGENT_MASCOTS[key].label : "Iniciais do nome"}
+                    className="flex size-12 items-center justify-center overflow-hidden rounded-md text-sm font-semibold text-white ring-offset-2 ring-offset-background outline-none focus-visible:ring-2 focus-visible:ring-ring aria-checked:ring-2 aria-checked:ring-foreground"
                     style={{ backgroundColor: previewColor }}
                     onClick={() => set("icon", key)}
                   >
-                    {key ? <AgentIconGlyph icon={key} className="size-full text-black/55" /> : initials(form.name || "Agente")}
+                    {key ? <AgentMascot mascot={key} color={previewColor} className="size-full" /> : initials(form.name || "Agente")}
                   </button>
                 ))}
               </div>
-              <FieldDescription>O ícone fica na cor do agente. Sem ícone, aparecem as iniciais do nome.</FieldDescription>
+              <FieldDescription>O mascote usa a cor do agente. Sem mascote, aparecem as iniciais do nome.</FieldDescription>
             </Field>
 
             <FieldSeparator />
@@ -355,7 +355,7 @@ export function AgentForm({
           </CardHeader>
           <CardContent>
             <Message className="py-1">
-              <MessageAvatar className="self-start bg-transparent">
+              <MessageAvatar className="rounded-md self-start bg-transparent">
                 <AgentAvatar name={form.name || "Agente"} color={previewColor} icon={form.icon} />
               </MessageAvatar>
               <MessageContent className="gap-1">

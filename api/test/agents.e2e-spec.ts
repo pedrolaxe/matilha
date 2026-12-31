@@ -197,7 +197,7 @@ describe('Agentes (e2e)', () => {
       .expect(409);
     const patched = await as('pedro').patch(`/agents/${id}`, { color: '#ef4444', isActive: false }).expect(200);
     // Ícone em pixel art: só os da lista; null volta para as iniciais.
-    expect((await as('pedro').patch(`/agents/${id}`, { icon: 'fantasma' }).expect(200)).body.icon).toBe('fantasma');
+    expect((await as('pedro').patch(`/agents/${id}`, { icon: 'coruja' }).expect(200)).body.icon).toBe('coruja');
     await as('pedro').patch(`/agents/${id}`, { icon: '<svg>' }).expect(400);
     expect((await as('pedro').patch(`/agents/${id}`, { icon: null }).expect(200)).body.icon).toBeNull();
     expect(patched.body).toMatchObject({ color: '#ef4444', isActive: false });

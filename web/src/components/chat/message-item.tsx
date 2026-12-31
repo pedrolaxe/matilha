@@ -119,7 +119,7 @@ export const MessageItem = memo(function MessageItem({
       className={cn("group/row px-4 py-1", !bubble && "hover:bg-accent/40", !compact && "pt-2")}
     >
       {!right && (
-      <MessageAvatar className={cn("bg-transparent", bubble ? "self-end mb-5" : "self-start", compact && !bubble && "h-0")}>
+      <MessageAvatar className={cn("rounded-md bg-transparent", bubble ? "self-end mb-5" : "self-start", compact && !bubble && "h-0")}>
         {(!compact || bubble) &&
           (agent ? (
             <AgentAvatar name={agent.name} color={agent.color} icon={agent.icon} />
