@@ -281,7 +281,7 @@ export function AgentForm({
                   type="number"
                   min={64}
                   max={16000}
-                  step={64}
+                  step={1}
                   value={form.maxTokens}
                   onChange={(e) => set("maxTokens", e.target.value)}
                 />
