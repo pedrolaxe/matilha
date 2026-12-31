@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -16,6 +16,11 @@ const routineSchema = z.object({
   enabled: z.boolean().optional(),
 });
 
+const MAX_RANGE_MS = 45 * 24 * 60 * 60 * 1000;
+const runsQuery = z
+  .object({ from: z.coerce.date(), to: z.coerce.date() })
+  .refine((q) => q.to > q.from && q.to.getTime() - q.from.getTime() <= MAX_RANGE_MS, 'Período inválido (até 45 dias)');
+
 const triggerSchema = z.object({
   name: z.string().trim().min(2, 'Dê um nome ao gatilho').max(80),
   prompt: z.string().trim().min(5, 'Escreva o que o agente deve fazer com o evento').max(4000),
@@ -32,6 +37,16 @@ const memorySchema = z.object({ content: z.string().trim().min(3).max(500), kind
 @Controller()
 export class AutomationController {
   constructor(private readonly automation: AutomationService) {}
+
+  @Get('routines')
+  allRoutines() {
+    return this.automation.listAllRoutines();
+  }
+
+  @Get('routines/runs')
+  routineRuns(@Query({ schema: runsQuery }) query: z.infer<typeof runsQuery>) {
+    return this.automation.listRoutineRuns(query.from, query.to);
+  }
 
   @Get('agents/:id/routines')
   routines(@Param('id', ParseUUIDPipe) id: string) {

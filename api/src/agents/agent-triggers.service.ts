@@ -27,6 +27,7 @@ interface Trigger {
   chainId: string;
   depth: number;
   triggeredById: string | null;
+  routineId?: string;
 }
 
 /**
@@ -96,7 +97,7 @@ export class AgentTriggersService implements OnModuleInit {
   }
 
   /** Rotina agendada ou evento externo: o agente responde à mensagem de sistema que acabou de entrar no canal. */
-  async fromSystem(t: { tenantId: string; agentId: string; channel: { id: string; kind: string }; message: { id: string } }) {
+  async fromSystem(t: { tenantId: string; agentId: string; channel: { id: string; kind: string }; message: { id: string }; routineId?: string }) {
     await this.enqueue({ ...t, message: { id: t.message.id, parentId: null }, chainId: randomUUID(), depth: 0, triggeredById: null });
   }
 
@@ -154,6 +155,7 @@ export class AgentTriggersService implements OnModuleInit {
         triggerMessageId: t.message.id,
         chainId: t.chainId,
         triggeredById: t.triggeredById,
+        routineId: t.routineId,
         depth: t.depth,
         model: agent.model,
       },

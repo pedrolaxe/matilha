@@ -18,7 +18,7 @@ export class AgentAutomationService {
     private readonly triggers: AgentTriggersService,
   ) {}
 
-  async postAndRun(p: { tenantId: string; agentId: string; channelId: string; content: string }) {
+  async postAndRun(p: { tenantId: string; agentId: string; channelId: string; content: string; routineId?: string }) {
     const channel = await this.prisma.channel.findFirst({
       where: { id: p.channelId, tenantId: p.tenantId, archivedAt: null },
       select: { id: true, kind: true },
@@ -34,7 +34,7 @@ export class AgentAutomationService {
     });
     await this.prisma.channel.update({ where: { id: channel.id }, data: { lastMessageAt: now } });
     this.realtime.emitToChannel(channel.id, 'message.created', toMessageDto(message));
-    await this.triggers.fromSystem({ tenantId: p.tenantId, agentId: agent.id, channel, message });
+    await this.triggers.fromSystem({ tenantId: p.tenantId, agentId: agent.id, channel, message, routineId: p.routineId });
     return message.id;
   }
 }

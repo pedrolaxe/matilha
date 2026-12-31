@@ -107,6 +107,30 @@ export class AutomationService implements OnApplicationBootstrap {
     return rows.map((r) => ({ ...r, schedule: routineLabel(r.days, r.time) }));
   }
 
+  /** Agenda: as rotinas de todos os agentes que a pessoa pode ver. */
+  async listAllRoutines() {
+    const rows = await this.db.client.agentRoutine.findMany({
+      where: { channel: this.visibleChannel() },
+      select: {
+        ...routineSelect,
+        createdAt: true,
+        agent: { select: { id: true, name: true, slug: true, color: true, isActive: true } },
+      },
+      orderBy: [{ time: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map((r) => ({ ...r, schedule: routineLabel(r.days, r.time) }));
+  }
+
+  /** Agenda: o que já rodou no período (no horário ou pelo "rodar agora"). */
+  listRoutineRuns(from: Date, to: Date) {
+    return this.db.client.agentRun.findMany({
+      where: { createdAt: { gte: from, lt: to }, routine: { channel: this.visibleChannel() } },
+      select: { id: true, routineId: true, messageId: true, status: true, error: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+      take: 1000,
+    });
+  }
+
   async createRoutine(agentId: string, input: RoutineInput) {
     await this.agent(agentId);
     await this.channel(input.channelId);
@@ -151,6 +175,7 @@ export class AutomationService implements OnApplicationBootstrap {
         tenantId: r.tenantId,
         agentId: r.agentId,
         channelId: r.channelId,
+        routineId: r.id,
         content: `⏰ Rotina **${r.name}** (${routineLabel(r.days, r.time)})\n\n${r.prompt}`,
       });
       await this.prisma.agentRoutine.update({ where: { id: r.id }, data: { lastRunAt: new Date(), lastError: null } });

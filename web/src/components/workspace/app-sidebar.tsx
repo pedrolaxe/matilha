@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BlocksIcon,
   BotIcon,
+  CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronsUpDownIcon,
@@ -73,6 +74,7 @@ export function AppSidebar() {
     { href: base, label: "Início", icon: HouseIcon, exact: true },
     { href: `${base}/threads`, label: "Threads", icon: MessagesSquareIcon },
     { href: `${base}/tarefas`, label: "Tarefas", icon: ListTodoIcon },
+    { href: `${base}/rotinas`, label: "Rotinas", icon: CalendarClockIcon },
     { href: `${base}/equipe`, label: "Equipe", icon: UsersIcon },
   ];
 

@@ -408,6 +408,23 @@ export interface AgentRoutine {
   channel: { name: string | null; kind: string };
 }
 
+/** Rotina na agenda da empresa (GET /routines), com o agente dela. */
+export interface CalendarRoutine extends AgentRoutine {
+  createdAt: string;
+  agent: Pick<Agent, "id" | "name" | "slug" | "color" | "isActive">;
+}
+
+/** O que já rodou (GET /routines/runs). */
+export interface RoutineRun {
+  id: string;
+  routineId: string;
+  /** Resposta do agente. */
+  messageId: string | null;
+  status: "QUEUED" | "RUNNING" | "DONE" | "ERROR" | "CANCELLED";
+  error: string | null;
+  createdAt: string;
+}
+
 /** Gatilho por webhook de um agente (só admins veem: tem a URL secreta). */
 export interface AgentTrigger {
   id: string;

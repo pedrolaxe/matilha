@@ -184,6 +184,7 @@ model AgentRun {
   chainId          String         @db.Uuid // cadeia agente → agente; "parar" cancela a cadeia inteira
   triggeredById    String?        @db.Uuid // pessoa que começou a cadeia
   depth            Int            @default(0)
+  routineId        String?        @db.Uuid // rotina que acionou (agenda de rotinas)
   model            String
   promptTokens     Int            @default(0)
   completionTokens Int            @default(0)
@@ -196,14 +197,16 @@ model AgentRun {
   createdAt        DateTime       @default(now())
   finishedAt       DateTime?
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agent  Agent  @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  routine AgentRoutine? @relation(fields: [routineId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, createdAt])
   @@index([channelId, createdAt])
   @@index([agentId, createdAt])
   @@index([chainId])
   @@index([messageId])
+  @@index([routineId, createdAt])
 }
 
 enum AgentRunStatus {
@@ -501,9 +504,10 @@ model AgentRoutine {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  agent   Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent   Agent      @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  channel Channel    @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  runs    AgentRun[]
 
   @@index([tenantId])
 }

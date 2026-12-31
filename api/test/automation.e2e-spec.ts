@@ -106,6 +106,19 @@ describe('Agentes proativos (e2e)', () => {
     expect(system.content).toBe('⏰ Rotina **Resumo diário** (seg a sex às 09:00)\n\nResuma o que aconteceu ontem.');
     expect((await agentReply(before)).content).toBe('Feito pelo agente.');
 
+    // Agenda: todas as rotinas da empresa e o que já rodou no período.
+    const range = `from=${new Date(before.getTime() - 60_000).toISOString()}&to=${new Date(Date.now() + 60_000).toISOString()}`;
+    const mine = ((await as('pedro').get('/routines').expect(200)).body as { id: string }[]).find((r) => r.id === id);
+    expect(mine).toMatchObject({ schedule: 'seg a sex às 09:00', agent: { slug: 'po-ia' } });
+    const runs = ((await as('pedro').get(`/routines/runs?${range}`).expect(200)).body as { routineId: string }[]).filter((r) => r.routineId === id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ messageId: expect.any(String) });
+    await as('pedro').get('/routines/runs?from=2026-01-01&to=2026-12-31').expect(400);
+    await as('pedro').get('/routines/runs').expect(400);
+    // Canal privado sem a Ana: nem a rotina nem a execução aparecem para ela.
+    expect(((await as('ana').get('/routines').expect(200)).body as { id: string }[]).some((r) => r.id === id)).toBe(false);
+    expect(((await as('ana').get(`/routines/runs?${range}`).expect(200)).body as { routineId: string }[]).some((r) => r.routineId === id)).toBe(false);
+
     await as('pedro').patch(`/routines/${id}`, { enabled: false }).expect(200);
     expect((await queue.getJobSchedulers()).some((s) => s.key === id)).toBe(false);
     // O canal é privado e a Ana não está nele: ela não vê a rotina, e o Pedro não aponta rotina para canal privado alheio.
