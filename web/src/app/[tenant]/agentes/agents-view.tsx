@@ -82,7 +82,7 @@ export function AgentsView() {
                           <Link href={`/${slug}/agentes/${agent.slug}`} className="flex items-center gap-3">
                             <AgentAvatar color={agent.color} size="sm" />
                             <div className="grid min-w-0">
-                              <span className="flex items-center gap-2 font-medium" style={{ color: agent.color }}>
+                              <span className="flex items-center gap-2 font-medium dark:text-(--agent)" style={{ "--agent": agent.color } as React.CSSProperties}>
                                 {agent.name}
                                 {!agent.isActive && <Badge variant="outline">Desativado</Badge>}
                               </span>

@@ -153,7 +153,7 @@ export const MessageItem = memo(function MessageItem({
                 }
               />
             ) : (
-              <span className="font-semibold text-foreground" style={agent ? { color: agent.color } : undefined}>
+              <span className="font-semibold text-foreground dark:text-(--agent,var(--foreground))" style={agent ? ({ "--agent": agent.color } as React.CSSProperties) : undefined}>
                 {authorName}
               </span>
             )}
@@ -172,8 +172,8 @@ export const MessageItem = memo(function MessageItem({
         ) : (
           <Bubble variant={bubble ? (right ? "default" : "secondary") : "ghost"} align={right ? "end" : "start"} className={cn(!bubble && "w-full max-w-full")}>
             <BubbleContent
-              className={cn(agent && "rounded-none border-l-[3px] py-1 pl-3", bubble && "rounded-2xl px-3.5")}
-              style={agent ? { borderLeftColor: agent.color, backgroundColor: `${agent.color}12` } : undefined}
+              className={cn(agent && "py-1 dark:border-l-[3px] dark:border-l-(--agent)! dark:bg-(--agent)/7!", agent && !bubble && "rounded-none dark:pl-3", bubble && "rounded-2xl px-3.5")}
+              style={agent ? ({ "--agent": agent.color } as React.CSSProperties) : undefined}
             >
               {streaming && !message.content ? (
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">

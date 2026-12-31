@@ -81,7 +81,7 @@ export function AgentView() {
       }}
       header={
         <PageHeader
-          title={<span style={{ color: agent.color }}>{agent.name}</span>}
+          title={<span className="dark:text-(--agent)" style={{ "--agent": agent.color } as React.CSSProperties}>{agent.name}</span>}
           description={agent.description}
           icon={<AgentAvatar color={agent.color} size="sm" />}
           actions={

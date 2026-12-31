@@ -79,7 +79,7 @@ export function AppSidebar() {
   ];
 
   return (
-    <Sidebar>
+    <Sidebar className="border-r-0!">
       <SidebarHeader>
         <WorkspaceSwitcher />
       </SidebarHeader>
@@ -474,7 +474,7 @@ function UnreadBadge({ count, highlight, className }: { count: number; highlight
       className={cn(
         "rounded-full px-1.5",
         highlight
-          ? "bg-sidebar-primary font-semibold text-sidebar-primary-foreground! peer-hover/menu-button:text-sidebar-primary-foreground"
+          ? "bg-notify font-semibold text-notify-foreground!"
           : "bg-sidebar-accent text-sidebar-accent-foreground",
         className
       )}

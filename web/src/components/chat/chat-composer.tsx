@@ -177,7 +177,7 @@ export function ChatComposer({
         </div>
       )}
 
-      <InputGroup>
+      <InputGroup className="light:rounded-2xl light:shadow-sm light:has-disabled:bg-background light:has-disabled:opacity-100">
         <InputGroupTextarea
           ref={textarea}
           value={text}

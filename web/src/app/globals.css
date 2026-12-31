@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Só para o que muda de forma no claro (item ativo, campo de escrever); cor vai nas variáveis. */
+@custom-variant light (&:is(.light *));
 
 @theme inline {
   --color-background: var(--background);
@@ -24,6 +26,10 @@
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-notify: var(--notify);
+  --color-notify-foreground: var(--notify-foreground);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -50,62 +56,69 @@
 
 :root {
   /*
-   * Claro: branco e cinzas neutros, com o verde do tema escuro escurecido
-   * para ter contraste em fundo branco (texto branco em cima do botão).
+   * Claro: papel quente. Moldura bege (barra lateral), conteúdo num painel
+   * quase branco por cima, texto e botões em preto suave; cor só nos agentes,
+   * nos avisos e nos contadores.
    */
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.17 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.17 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.17 0 0);
-  --primary: oklch(0.5 0.14 128);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.955 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.48 0 0);
-  --accent: oklch(0.945 0.025 123);
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0 0);
-  --input: oklch(0.89 0 0);
-  --ring: oklch(0.5 0.14 128);
-  --chart-1: oklch(0.5 0.14 128);
-  --chart-2: oklch(0.62 0.16 125);
-  --chart-3: oklch(0.72 0.17 123);
-  --chart-4: oklch(0.42 0.1 128);
-  --chart-5: oklch(0.34 0.06 128);
+  --background: #fffefa;
+  --foreground: #1b1916;
+  --card: #fffefa;
+  --card-foreground: #1b1916;
+  --popover: #fffefa;
+  --popover-foreground: #1b1916;
+  --primary: #1b1916;
+  --primary-foreground: #fffefa;
+  --secondary: #f1ede5;
+  --secondary-foreground: #2b2723;
+  --muted: #f1ede5;
+  --muted-foreground: #736a5e;
+  --accent: #f5f3ee;
+  --accent-foreground: #1b1916;
+  --destructive: #cc3434;
+  --border: #e5dfd5;
+  --input: #dbd4c8;
+  --ring: #a3988a;
+  --chart-1: #1b1916;
+  --chart-2: #544e45;
+  --chart-3: #898074;
+  --chart-4: #b5ab9c;
+  --chart-5: #d4ccbf;
   --radius: 0.625rem;
-  --sidebar: oklch(0.97 0 0);
-  --sidebar-foreground: oklch(0.25 0 0);
-  --sidebar-primary: oklch(0.5 0.14 128);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.93 0.02 123);
-  --sidebar-accent-foreground: oklch(0.17 0 0);
-  --sidebar-border: oklch(0.91 0 0);
-  --sidebar-ring: oklch(0.5 0.14 128);
+  --sidebar: #f1eee7;
+  --sidebar-foreground: #544e45;
+  --sidebar-primary: #1b1916;
+  --sidebar-primary-foreground: #fffefa;
+  --sidebar-accent: #e7e2d8;
+  --sidebar-accent-foreground: #1b1916;
+  --sidebar-border: #e5dfd5;
+  --sidebar-ring: #a3988a;
+  /* Contador do que é para mim (menção, conversa direta, aviso). */
+  --notify: #cc3434;
+  --notify-foreground: #ffffff;
+  /* Selo do que deu certo (Concluído, Ligado, Aprovado). */
+  --success: #dfeee1;
+  --success-foreground: #25653a;
 }
 
 .dark {
   /*
-   * Escuro (padrão): preto neutro em camadas (barra lateral mais escura que o
+   * Escuro (padrão): preto quente em camadas (barra lateral mais escura que o
    * conteúdo, cartões um degrau acima), texto branco e cinza claro, destaque
    * em verde-limão (#ceff00) com texto preto por cima.
    */
-  --background: oklch(0.185 0 0);
+  --background: oklch(0.22 0.004 67);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.215 0 0);
+  --card: oklch(0.25 0.004 67);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.255 0 0);
+  --popover: oklch(0.285 0.004 67);
   --popover-foreground: oklch(0.985 0 0);
   --primary: #ceff00;
   --primary-foreground: oklch(0.15 0 0);
-  --secondary: oklch(0.27 0 0);
+  --secondary: oklch(0.305 0.004 67);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.255 0 0);
+  --muted: oklch(0.29 0.004 67);
   --muted-foreground: oklch(0.77 0 0);
-  --accent: oklch(0.28 0 0);
+  --accent: oklch(0.31 0.004 67);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.68 0.2 25);
   --border: oklch(1 0 0 / 8%);
@@ -116,14 +129,18 @@
   --chart-3: oklch(0.66 0.15 123);
   --chart-4: oklch(0.52 0.1 123);
   --chart-5: oklch(0.4 0.06 123);
-  --sidebar: oklch(0.13 0 0);
+  --sidebar: #13110f;
   --sidebar-foreground: oklch(0.86 0 0);
   --sidebar-primary: #ceff00;
   --sidebar-primary-foreground: oklch(0.15 0 0);
-  --sidebar-accent: oklch(0.23 0 0);
+  --sidebar-accent: oklch(0.25 0.004 67);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 6%);
   --sidebar-ring: #ceff00;
+  --notify: #ceff00;
+  --notify-foreground: oklch(0.15 0 0);
+  --success: #ceff00;
+  --success-foreground: oklch(0.15 0 0);
 }
 
 @layer base {
@@ -137,6 +154,12 @@
     @apply font-sans;
   }
 }
+/* No claro, o item ativo da barra lateral é uma ficha branca sobre o bege. */
+.light [data-slot="sidebar-menu-button"][data-active]:not([data-active="false"]) {
+  background: var(--background);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 /* Markdown das mensagens do chat */
 .chat-markdown {
   @apply flex flex-col gap-2 text-sm leading-relaxed wrap-break-word;

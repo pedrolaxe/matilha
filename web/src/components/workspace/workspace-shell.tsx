@@ -51,9 +51,12 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <RealtimeProvider>
         <SearchProvider>
           <BrowserNotifier />
-          <SidebarProvider className="h-svh">
+          <SidebarProvider className="h-svh bg-sidebar">
             <AppSidebar />
-            <SidebarInset className="min-h-0 min-w-0">{children}</SidebarInset>
+            {/* O conteúdo é um painel arredondado sobre a moldura, que tem a cor da barra lateral. */}
+            <SidebarInset className="min-h-0 min-w-0 md:my-2 md:mr-2 md:overflow-hidden md:rounded-xl md:border md:shadow-sm md:peer-data-[state=collapsed]:ml-2">
+              {children}
+            </SidebarInset>
           </SidebarProvider>
         </SearchProvider>
       </RealtimeProvider>

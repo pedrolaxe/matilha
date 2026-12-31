@@ -334,15 +334,15 @@ export function AgentForm({
               </MessageAvatar>
               <MessageContent className="gap-1">
                 <MessageHeader className="gap-2 px-0 text-sm">
-                  <span className="font-semibold" style={{ color: previewColor }}>
+                  <span className="font-semibold text-foreground dark:text-(--agent)" style={{ "--agent": previewColor } as React.CSSProperties}>
                     {form.name || "Agente"}
                   </span>
                   <span className="text-xs font-normal text-muted-foreground">14:32</span>
                 </MessageHeader>
                 <Bubble variant="ghost" className="w-full max-w-full">
                   <BubbleContent
-                    className="rounded-none border-l-[3px] py-1 pl-3 text-sm"
-                    style={{ borderLeftColor: previewColor, backgroundColor: `${previewColor}12` }}
+                    className="rounded-none py-1 text-sm dark:border-l-[3px] dark:border-l-(--agent)! dark:bg-(--agent)/7! dark:pl-3"
+                    style={{ "--agent": previewColor } as React.CSSProperties}
                   >
                     {form.description || "Oi! É assim que minhas respostas aparecem no canal."}
                   </BubbleContent>

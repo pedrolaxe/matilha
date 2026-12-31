@@ -17,13 +17,13 @@ export const THEMES: {
     label: "Escuro",
     description: "Preto com destaque verde-limão",
     swatch: "#ceff00",
-    preview: { background: "oklch(0.185 0 0)", sidebar: "oklch(0.13 0 0)", text: "oklch(1 0 0 / 18%)" },
+    preview: { background: "oklch(0.22 0.004 67)", sidebar: "#13110f", text: "oklch(1 0 0 / 18%)" },
   },
   {
     value: "light",
     label: "Claro",
-    description: "Branco com destaque verde",
-    swatch: "oklch(0.5 0.14 128)",
-    preview: { background: "oklch(0.99 0 0)", sidebar: "oklch(0.95 0 0)", text: "oklch(0 0 0 / 14%)" },
+    description: "Papel quente com destaque preto",
+    swatch: "#1b1916",
+    preview: { background: "#fffefa", sidebar: "#f1eee7", text: "#dbd4c8" },
   },
 ];
