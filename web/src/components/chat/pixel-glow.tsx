@@ -51,21 +51,20 @@ const SPRITE_CELL = 5;
 
 /**
  * Ilustração dos estados vazios: um brilho pontilhado na cor do tema com o
- * agente no meio. `children` troca o agente (ex.: o avatar numa mensagem direta).
+ * agente no meio.
  */
-export function PixelGlow({ children, className }: { children?: React.ReactNode; className?: string }) {
+export function PixelGlow({ className }: { className?: string }) {
   const width = COLS * CELL;
   const height = ROWS * CELL;
   const spriteW = SPRITE[0].length * SPRITE_CELL;
   const spriteH = SPRITE.length * SPRITE_CELL;
 
   return (
-    <div className={cn("relative flex items-center justify-center text-primary", className)} aria-hidden="true">
+    <div className={cn("flex items-center justify-center text-primary", className)} aria-hidden="true">
       <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} className="max-w-full" shapeRendering="crispEdges">
         {DOTS.map((d) => (
           <rect key={`${d.x}-${d.y}`} x={d.x} y={d.y} width={CELL - 1} height={CELL - 1} fill="currentColor" opacity={d.o} />
         ))}
-        {!children && (
           <g transform={`translate(${(width - spriteW) / 2} ${(height - spriteH) / 2})`}>
             {SPRITE.flatMap((row, y) =>
               [...row].map((c, x) =>
@@ -83,9 +82,7 @@ export function PixelGlow({ children, className }: { children?: React.ReactNode;
               )
             )}
           </g>
-        )}
       </svg>
-      {children && <div className="absolute inset-0 flex items-center justify-center">{children}</div>}
     </div>
   );
 }

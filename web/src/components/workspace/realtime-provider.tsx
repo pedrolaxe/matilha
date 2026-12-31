@@ -1,12 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { api, API_URL, getAccessToken, refreshAccessToken } from "@/lib/api";
 import { chatKeys, markMessageDeleted, patchMessageContent, upsertMessage } from "@/lib/chat-cache";
-import type { AppNotification, ChatMessage, PresenceStatus } from "@/lib/types";
-import { toast } from "sonner";
+import type { AppNotification, ChatMessage } from "@/lib/types";
 import { NOTIFICATION_EVENT, notificationsKey } from "./notifications";
 import { useWorkspace } from "./workspace-context";
 
@@ -19,12 +18,6 @@ interface TypingEntry {
 
 interface RealtimeValue {
   connected: boolean;
-  /** Quem aparece conectado (qualquer status menos offline). */
-  online: Set<string>;
-  statusOf: (userId: string) => PresenceStatus;
-  /** O status que eu escolhi (o efetivo pode virar "ausente" sozinho). */
-  myStatus: PresenceStatus;
-  setMyStatus: (status: PresenceStatus) => void;
   /** Quem está digitando, por canal. */
   typing: Record<string, TypingEntry[]>;
   sendTyping: (channelId: string, parentId?: string | null) => void;
@@ -34,10 +27,6 @@ interface RealtimeValue {
 
 const RealtimeContext = createContext<RealtimeValue | null>(null);
 const TYPING_TTL = 4000;
-/** Sem mexer no mouse/teclado por este tempo: o servidor passa "disponível" para "ausente". */
-const IDLE_MS = 5 * 60 * 1000;
-const ACTIVITY_EVENTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"] as const;
-
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const { slug, me } = useWorkspace();
   const queryClient = useQueryClient();
@@ -45,40 +34,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const activeChannel = useRef<string | null>(null);
   const lastTypingSent = useRef(0);
   const [connected, setConnected] = useState(false);
-  const [presence, setPresence] = useState<Map<string, PresenceStatus>>(new Map());
-  const [chosen, setChosen] = useState<PresenceStatus | null>(null);
   const [typing, setTyping] = useState<Record<string, TypingEntry[]>>({});
-
-  const initialPresence = useQuery({
-    queryKey: ["tenant", slug, "presence"],
-    queryFn: () =>
-      api<{ statuses: Record<string, PresenceStatus>; mine: PresenceStatus }>("/presence", { tenant: slug }),
-    staleTime: Infinity,
-  });
-
-  const statuses = useMemo(() => {
-    const map = new Map(Object.entries(initialPresence.data?.statuses ?? {}));
-    for (const [userId, status] of presence) map.set(userId, status);
-    return map;
-  }, [initialPresence.data, presence]);
-
-  const online = useMemo(
-    () => new Set([...statuses].filter(([, s]) => s !== "offline").map(([id]) => id)),
-    [statuses]
-  );
-  const statusOf = useCallback((userId: string) => statuses.get(userId) ?? "offline", [statuses]);
-  const myStatus = chosen ?? initialPresence.data?.mine ?? "available";
-
-  const setMyStatus = useCallback(
-    (status: PresenceStatus) => {
-      setChosen(status);
-      api("/presence", { method: "PUT", body: { status }, tenant: slug }).catch((e: Error) => {
-        setChosen(null);
-        toast.error(e.message);
-      });
-    },
-    [slug]
-  );
 
   useEffect(() => {
     const socket = io(new URL(API_URL).origin, {
@@ -87,26 +43,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
     socketRef.current = socket;
     let authRetries = 0;
-
-    // Ausente automático: avisa o servidor quando a pessoa fica parada e quando volta.
-    let idle = false;
-    let lastActivity = Date.now();
-    const onActivity = () => {
-      lastActivity = Date.now();
-      if (idle) {
-        idle = false;
-        socket.emit("idle", { idle: false });
-      }
-    };
-    const onVisible = () => document.visibilityState === "visible" && onActivity();
-    for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { passive: true });
-    document.addEventListener("visibilitychange", onVisible);
-    const idleCheck = setInterval(() => {
-      if (!idle && Date.now() - lastActivity >= IDLE_MS) {
-        idle = true;
-        socket.emit("idle", { idle: true });
-      }
-    }, 30_000);
 
     const markRead = debounce((channelId: string) => {
       api(`/channels/${channelId}/read`, { method: "POST", tenant: slug })
@@ -117,7 +53,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     socket.on("connect", () => {
       authRetries = 0;
       setConnected(true);
-      if (idle) socket.emit("idle", { idle: true }); // socket novo começa ativo no servidor
       // Pode ter perdido eventos enquanto estava desconectado.
       queryClient.invalidateQueries({ queryKey: ["tenant", slug] });
     });
@@ -178,9 +113,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       queryClient.invalidateQueries({ queryKey: chatKeys.mentions(slug) });
       queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
     });
-    socket.on("presence", ({ userId, status, online: isOnline }: { userId: string; status?: PresenceStatus; online: boolean }) =>
-      setPresence((p) => new Map(p).set(userId, status ?? (isOnline ? "available" : "offline")))
-    );
     socket.on("typing", (entry: Omit<TypingEntry, "at"> & { channelId: string }) =>
       setTyping((t) => ({
         ...t,
@@ -208,9 +140,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       clearInterval(sweep);
-      clearInterval(idleCheck);
-      for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity);
-      document.removeEventListener("visibilitychange", onVisible);
       socket.disconnect();
       socketRef.current = null;
     };
@@ -228,8 +157,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ connected, online, statusOf, myStatus, setMyStatus, typing, sendTyping, setActiveChannel }),
-    [connected, online, statusOf, myStatus, setMyStatus, typing, sendTyping, setActiveChannel]
+    () => ({ connected, typing, sendTyping, setActiveChannel }),
+    [connected, typing, sendTyping, setActiveChannel]
   );
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
 }

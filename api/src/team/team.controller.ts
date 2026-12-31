@@ -11,7 +11,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  Put,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { MemberRole } from '../generated/prisma/enums.js';
@@ -21,7 +20,6 @@ import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 import { ADMIN_ROLES, TenantRoles, TenantScoped } from '../tenancy/tenant.guard.js';
 import { InvitesService } from './invites.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
-import { PRESENCE_STATUSES } from '../realtime/rooms.js';
 
 const roleSchema = z.enum(MemberRole);
 
@@ -43,8 +41,6 @@ const memberSelect = {
   user: { select: { id: true, name: true, email: true, avatarUrl: true } },
 } as const;
 
-const presenceSchema = z.object({ status: z.enum(PRESENCE_STATUSES) });
-
 @TenantScoped()
 @Controller()
 export class TeamController {
@@ -55,21 +51,6 @@ export class TeamController {
     private readonly invites: InvitesService,
     private readonly realtime: RealtimeGateway,
   ) {}
-
-  /** Quem está online e com qual status (o socket mantém atualizado depois), e o que eu escolhi. */
-  @Get('presence')
-  async presence() {
-    const { tenantId, userId } = this.tenant.require();
-    const statuses = await this.realtime.statuses(tenantId);
-    return { online: Object.keys(statuses), statuses, mine: await this.realtime.chosenStatus(tenantId, userId) };
-  }
-
-  /** Disponível, ausente, ocupado ou offline (aparecer offline). */
-  @Put('presence')
-  setPresence(@Body({ schema: presenceSchema }) body: z.infer<typeof presenceSchema>) {
-    const { tenantId, userId } = this.tenant.require();
-    return this.realtime.setStatus(tenantId, userId, body.status);
-  }
 
   /** A empresa atual e o papel de quem pergunta (usado pelo shell do front). */
   @Get('workspace')
@@ -140,7 +121,7 @@ export class TeamController {
       await this.ensureAnotherOwner(target.id);
     }
     await this.db.client.membership.update({ where: { id }, data: { status: 'DISABLED' } });
-    // Sai dos canais: se voltar um dia, não recupera sozinho o acesso aos privados. (DMs ficam, marcadas como excluído.)
+    // Sai dos canais: se voltar um dia, não recupera sozinho o acesso aos privados. (As conversas dela com os agentes ficam.)
     await this.prisma.channelMember.deleteMany({
       where: { userId: target.userId, channel: { tenantId: scope.tenantId, kind: { in: ['PUBLIC', 'PRIVATE'] } } },
     });

@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useDirectory } from "@/components/chat/directory";
-import type { Agent, ChannelDetail, Sidebar } from "@/lib/types";
+import type { Agent, ChannelDetail } from "@/lib/types";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
 export interface MessageRef {
@@ -17,10 +17,9 @@ export interface MessageRef {
  * thread abre a thread; mensagem do canal rola até ela (?m=).
  */
 export function useMessageLinks() {
-  const { slug, me } = useWorkspace();
+  const { slug } = useWorkspace();
   const directory = useDirectory();
   const agents = useTenantQuery<Agent[]>(["agents"], "/agents");
-  const sidebar = useTenantQuery<Sidebar>(["channels"], "/channels");
 
   const href = useCallback(
     (ref: MessageRef) => {
@@ -29,23 +28,17 @@ export function useMessageLinks() {
         const agent = agents.data?.find((a) => a.id === ref.channel.agentId);
         return agent ? `/${slug}/agentes/${agent.slug}${target}` : null;
       }
-      if (ref.channel.kind === "DM") return `/${slug}/dm/${ref.channelId}${target}`;
       return ref.channel.name ? `/${slug}/c/${ref.channel.name}${target}` : null;
     },
     [agents.data, slug],
   );
 
   const place = useCallback(
-    (ref: Pick<MessageRef, "channelId" | "channel">) => {
+    (ref: Pick<MessageRef, "channel">) => {
       if (ref.channel.kind === "AGENT_DM") return directory.get("agent", ref.channel.agentId ?? "")?.name ?? "agente";
-      if (ref.channel.kind === "DM") {
-        const dm = sidebar.data?.dms.find((d) => d.id === ref.channelId);
-        const others = dm?.members.filter((m) => m.id !== me.user.id).map((m) => m.name);
-        return others?.length ? others.join(", ") : "mensagem direta";
-      }
       return `#${ref.channel.name}`;
     },
-    [directory, sidebar.data, me.user.id],
+    [directory],
   );
 
   const author = useCallback(

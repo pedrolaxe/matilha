@@ -2,9 +2,8 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { HashIcon, LockIcon, MessageSquareTextIcon } from "lucide-react";
-import { toast } from "sonner";
 import {
   Command,
   CommandDialog,
@@ -17,7 +16,6 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { AgentAvatar, UserAvatar } from "@/components/avatars";
 import { fromMentionTokens } from "@/components/chat/mention-text";
-import { chatKeys } from "@/lib/chat-cache";
 import type { SearchMessageHit, SearchResults } from "@/lib/types";
 import { useMessageLinks } from "./message-link";
 import { useTenantApi, useWorkspace } from "./workspace-context";
@@ -64,10 +62,9 @@ function useDebounced<T>(value: T, ms: number) {
 }
 
 function SearchDialog({ onClose }: { onClose: () => void }) {
-  const { slug, me } = useWorkspace();
+  const { slug } = useWorkspace();
   const call = useTenantApi();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const links = useMessageLinks();
   const [text, setText] = useState("");
   const q = useDebounced(text.trim(), 200);
@@ -83,16 +80,6 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
   function go(href: string) {
     onClose();
     router.push(href);
-  }
-
-  async function openDm(userId: string) {
-    try {
-      const { id } = await call<{ id: string }>("/dms", { method: "POST", body: { userIds: [userId] } });
-      await queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
-      go(`/${slug}/dm/${id}`);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
   }
 
   const refOf = (hit: SearchMessageHit) => ({ ...hit, messageId: hit.id });
@@ -140,7 +127,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
                 <CommandItem
                   key={p.id}
                   value={`user:${p.id}`}
-                  onSelect={() => (p.id === me.user.id ? go(`/${slug}/equipe`) : void openDm(p.id))}
+                  onSelect={() => go(`/${slug}/equipe`)}
                 >
                   <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size="sm" />
                   <span>{p.name}</span>

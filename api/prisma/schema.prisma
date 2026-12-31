@@ -222,7 +222,7 @@ enum AgentRunStatus {
 enum ChannelKind {
   PUBLIC
   PRIVATE
-  DM
+  DM // conversa entre pessoas: fora do sistema desde 2026-12-31; as antigas ficam arquivadas
   AGENT_DM
 }
 
@@ -262,7 +262,7 @@ model Channel {
   topic         String?
   kind          ChannelKind @default(PUBLIC)
   sectionId     String?     @db.Uuid
-  dmKey         String? // DM: ids ordenados dos membros, evita DM duplicada
+  dmKey         String? // AGENT_DM: agent:<agente>:<pessoa>, evita conversa duplicada
   createdById   String?     @db.Uuid
   lastMessageAt DateTime?
   archivedAt    DateTime?
@@ -297,7 +297,7 @@ model ChannelMember {
    */
   notifyLevel NotifyLevel @default(MENTIONS)
   joinedAt    DateTime    @default(now())
-  /// DM que a pessoa excluiu da lista dela (volta com mensagem nova ou ao abrir de novo).
+  /// Sem uso desde que as conversas diretas entre pessoas saíram.
   hiddenAt    DateTime?
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -464,7 +464,7 @@ enum NotificationType {
 }
 
 /**
- * Sino: o que alguém precisa ver (menção, DM, resposta na thread, aprovação pendente).
+ * Sino: o que alguém precisa ver (menção, conversa com agente, resposta na thread, aprovação pendente).
  */
 model Notification {
   id        String           @id @default(uuid()) @db.Uuid

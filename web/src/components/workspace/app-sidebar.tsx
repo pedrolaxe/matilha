@@ -30,8 +30,6 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -53,13 +51,10 @@ import {
 } from "@/components/ui/sidebar";
 import { AgentAvatar, initials, UserAvatar } from "@/components/avatars";
 import { useSession } from "@/lib/session";
-import { PRESENCE_LABEL, PRESENCE_STATUSES, type Agent, type PresenceStatus, type Sidebar as SidebarData, type TeamMember } from "@/lib/types";
+import { ROLE_LABEL, type Agent, type Sidebar as SidebarData, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { BrowseChannelsDialog, CreateChannelDialog, NewMessageDialog } from "./channel-dialogs";
-import { DmMenu } from "./dm-menu";
+import { BrowseChannelsDialog, CreateChannelDialog } from "./channel-dialogs";
 import { NewSectionItem, SectionMenu } from "./section-menu";
-import { PresenceDot, StatusDot } from "./presence-dot";
-import { useRealtime } from "./realtime-provider";
 import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
@@ -111,7 +106,6 @@ export function AppSidebar() {
 
         <ChannelGroups />
         <AgentGroup />
-        <DirectMessagesGroup />
       </SidebarContent>
 
       <SidebarFooter>
@@ -390,81 +384,9 @@ function AgentGroup() {
   );
 }
 
-function DirectMessagesGroup() {
-  const { slug } = useWorkspace();
-  const pathname = usePathname();
-  const query = useTenantQuery<SidebarData>(["channels"], "/channels");
-  const [composing, setComposing] = useState(false);
-  const dms = query.data?.dms ?? [];
-
-  return (
-    <CollapsibleGroup
-      label="Mensagens diretas"
-      action={
-        <SidebarGroupAction title="Nova mensagem" onClick={() => setComposing(true)}>
-          <PlusIcon />
-          <span className="sr-only">Nova mensagem</span>
-        </SidebarGroupAction>
-      }
-    >
-      {dms.length === 0 ? (
-        <p className="px-2 text-xs text-muted-foreground">
-          Suas conversas com pessoas aparecem aqui.{" "}
-          <button type="button" className="font-medium text-foreground hover:underline" onClick={() => setComposing(true)}>
-            Nova mensagem
-          </button>
-        </p>
-      ) : (
-        <SidebarMenu>
-          {dms.map((dm) => {
-            const href = `/${slug}/dm/${dm.id}`;
-            const active = pathname === href;
-            const first = dm.members[0];
-            const title = dm.members.map((m) => m.name.split(" ")[0]).join(", ");
-            const removed = dm.members.filter((m) => m.removed).length;
-            const allRemoved = removed > 0 && removed === dm.members.length;
-            return (
-              <SidebarMenuItem key={dm.id}>
-                <SidebarMenuButton
-                  render={<Link href={href} />}
-                  isActive={active}
-                  className={cn(dm.unread > 0 && !active && "font-semibold text-sidebar-accent-foreground")}
-                >
-                  {first && (
-                    <div className="relative">
-                      <UserAvatar
-                        name={first.name}
-                        avatarUrl={first.avatarUrl}
-                        size="sm"
-                        className={cn("size-5", allRemoved && "opacity-50 grayscale")}
-                      />
-                      {dm.members.length === 1 && !allRemoved && (
-                        <PresenceDot userId={first.id} className="absolute -right-1 -bottom-1 size-2" />
-                      )}
-                    </div>
-                  )}
-                  <span className={cn("truncate", allRemoved && "text-muted-foreground")}>{title}</span>
-                  {removed > 0 && (
-                    <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                      {allRemoved ? "(excluído)" : `(${removed} ${removed === 1 ? "excluído" : "excluídos"})`}
-                    </span>
-                  )}
-                </SidebarMenuButton>
-                {!active && <UnreadBadge count={dm.unread} highlight className="group-hover/menu-item:hidden" />}
-                <DmMenu dmId={dm.id} title={title} />
-              </SidebarMenuItem>
-            );
-          })}
-        </SidebarMenu>
-      )}
-      <NewMessageDialog open={composing} onOpenChange={setComposing} />
-    </CollapsibleGroup>
-  );
-}
-
 /**
  * Quantas mensagens não lidas, à direita do nome. Em destaque quando é para mim
- * (conversa direta ou menção); só o número, discreto, quando é movimento do canal.
+ * (resposta de agente ou menção); só o número, discreto, quando é movimento do canal.
  */
 function UnreadBadge({ count, highlight, className }: { count: number; highlight?: boolean; className?: string }) {
   if (count <= 0) return null;
@@ -485,11 +407,9 @@ function UnreadBadge({ count, highlight, className }: { count: number; highlight
 }
 
 function NavUser() {
-  const { me, slug } = useWorkspace();
+  const { me, slug, workspace } = useWorkspace();
   const { logout } = useSession();
   const router = useRouter();
-  const { statusOf, myStatus, setMyStatus } = useRealtime();
-  const status = statusOf(me.user.id);
 
   async function signOut() {
     await logout();
@@ -501,33 +421,17 @@ function NavUser() {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
-            <div className="relative">
-              <UserAvatar name={me.user.name} avatarUrl={me.user.avatarUrl} />
-              <StatusDot status={status} className="absolute -right-0.5 -bottom-0.5" />
-            </div>
+            <UserAvatar name={me.user.name} avatarUrl={me.user.avatarUrl} />
             <div className="grid flex-1 text-left leading-tight">
               <span className="truncate font-medium">{me.user.name}</span>
               <span className="truncate text-xs text-muted-foreground">
-                {PRESENCE_LABEL[status]}
-                {status === "away" && myStatus === "available" && " (parado)"}
+                {workspace.title ?? ROLE_LABEL[workspace.role]}
               </span>
             </div>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="min-w-56">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{me.user.email}</DropdownMenuLabel>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Status</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={myStatus} onValueChange={(v) => setMyStatus(v as PresenceStatus)}>
-                {PRESENCE_STATUSES.map((s) => (
-                  <DropdownMenuRadioItem key={s} value={s} closeOnClick>
-                    <StatusDot status={s} className="border-popover" />
-                    {s === "offline" ? "Aparecer offline" : PRESENCE_LABEL[s]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>

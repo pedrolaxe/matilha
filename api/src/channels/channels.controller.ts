@@ -18,7 +18,6 @@ const updateSchema = z.object({
 });
 
 const membersSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(200) });
-const dmSchema = z.object({ userIds: z.array(z.uuid()).min(1).max(7) });
 const notifySchema = z.object({ level: z.enum(['ALL', 'MENTIONS', 'NONE']) });
 const sectionSchema = z.object({ name: z.string().trim().min(1).max(40) });
 const sectionOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
@@ -28,7 +27,7 @@ const sectionOrderSchema = z.object({ ids: z.array(z.uuid()).min(1).max(100) });
 export class ChannelsController {
   constructor(private readonly channels: ChannelsService) {}
 
-  /** Sidebar: seções, canais, DMs e não lidas. */
+  /** Sidebar: seções, canais, conversas com agentes e não lidas. */
   @Get('channels')
   sidebar() {
     return this.channels.sidebar();
@@ -87,19 +86,6 @@ export class ChannelsController {
   @HttpCode(204)
   read(@Param('id', ParseUUIDPipe) id: string) {
     return this.channels.markRead(id);
-  }
-
-  @Post('dms')
-  @HttpCode(200)
-  openDm(@Body({ schema: dmSchema }) body: z.infer<typeof dmSchema>) {
-    return this.channels.openDm(body.userIds);
-  }
-
-  /** Exclui a conversa direta da minha lista. */
-  @Delete('dms/:id')
-  @HttpCode(204)
-  removeDm(@Param('id', ParseUUIDPipe) id: string) {
-    return this.channels.removeDm(id);
   }
 
   @TenantRoles(...ADMIN_ROLES)

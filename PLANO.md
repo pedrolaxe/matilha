@@ -31,7 +31,7 @@ agent-central/
 └── web/                   # Next.js (App Router) + shadcn + Tailwind
     └── src/app/
         ├── (auth)/login
-        ├── (app)/[tenant]/…   # início, threads, tarefas, equipe, c/[canal], dm/[id], agentes/[id], integracoes
+        ├── (app)/[tenant]/…   # início, threads, tarefas, equipe, c/[canal], agentes/[id], integracoes
         └── admin/             # super admin: empresas, armazenamento, OpenRouter
 ```
 
@@ -102,14 +102,14 @@ Segredos (chave do OpenRouter, token do Jira) ficam cifrados com AES-256-GCM usa
 ## 4. Conversas (o lado "Slack")
 
 - **Canais** públicos e privados, organizados em seções na sidebar. Canal `#general` criado com a empresa.
-- **Mensagens diretas** entre usuários: um canal `DM` com 2 membros (ou grupo de até 8). Na sidebar ficam em "Mensagens diretas" e abrem por "Nova mensagem".
+- ~~**Mensagens diretas** entre usuários~~: feitas na Fase 2 e retiradas em 2026-12-31, com o status de presença, para focar nos agentes.
 - **Canal do agente**: cada agente tem um canal `AGENT_DM` por usuário, aberto ao clicar no agente na sidebar. É uma conversa 1:1, em que o agente responde a toda mensagem sem precisar de @.
 - **Threads**: resposta com `parentId`; a página **Threads** lista as threads em que o usuário participa.
 - **Tempo real**: o socket entra na sala `tenant:{id}` (presença) e em `channel:{id}`. Eventos: `message.created/updated/deleted`, `message.delta` (streaming do agente), `typing`, `presence`, `reaction`, `unread`.
 - Markdown nas mensagens (blocos de código com highlight), menções `@pessoa` e `@agente` com autocomplete (o "use @ para chamar um agente" do composer) e emoji. **Só texto**: sem anexos nesta primeira versão.
 - Não lidas por canal (`lastReadMessageId`) e badge de notificação no rodapé do usuário.
 - **Início**: menções recentes, threads com resposta nova e atividade dos agentes.
-- **Equipe**: membros com papel, status online e botão de mensagem direta; os admins convidam e editam papéis aqui.
+- **Equipe**: membros com papel; os admins convidam e editam papéis aqui.
 
 ### Cores dos agentes
 - `Agent.color` é um hex escolhido de uma paleta de 12 cores, validada para contraste nos temas claro e escuro, ou livre.
@@ -196,7 +196,7 @@ Próximos plugins candidatos, sem esforço agora além da interface: GitHub, Azu
 
 - Super admin: **Pedro Laxe** (e-mail e senha só no `.env` local / seed, fora do repositório).
 - Empresa de exemplo com `#general`, `#produto` e `#qa`, a seção "Conteúdo" e os 4 agentes de exemplo.
-- 3 usuários fictícios (PO, Dev, QA) para testar mensagens diretas.
+- 3 usuários fictícios (PO, Dev, QA) para testar as conversas em equipe.
 - OpenRouter lido de `OPENROUTER_API_KEY` no `.env`, se existir.
 
 ---

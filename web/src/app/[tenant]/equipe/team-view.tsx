@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MailPlusIcon, MessageCircleIcon, TrashIcon, UsersIcon, XIcon } from "lucide-react";
-import { useOpenDm } from "@/components/workspace/channel-dialogs";
-import { PresenceDot } from "@/components/workspace/presence-dot";
+import { MailPlusIcon, TrashIcon, UsersIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -33,7 +31,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/avatars";
 import { CopyLink } from "@/components/copy-link";
 import { RoleSelect } from "@/components/role-select";
@@ -70,7 +67,6 @@ function MembersTable() {
   const call = useTenantApi();
   const invalidate = useInvalidateTeam();
   const isOwner = workspace.role === "OWNER";
-  const openDm = useOpenDm();
 
   const update = useMutation({
     mutationFn: ({ id, role }: { id: string; role: MemberRole }) =>
@@ -121,10 +117,7 @@ function MembersTable() {
               <TableRow key={member.id}>
                 <TableCell>
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="relative shrink-0">
-                      <UserAvatar name={member.user.name} avatarUrl={member.user.avatarUrl} />
-                      <PresenceDot userId={member.user.id} className="absolute -right-0.5 -bottom-0.5 border-background" />
-                    </div>
+                    <UserAvatar name={member.user.name} avatarUrl={member.user.avatarUrl} />
                     <div className="grid min-w-0 leading-tight">
                       <span className="truncate font-medium">
                         {member.user.name}
@@ -150,25 +143,7 @@ function MembersTable() {
                   )}
                 </TableCell>
                 <TableCell>
-                  {/* Ações juntas no fim da linha: mensagem direta e remover. */}
                   <div className="flex items-center justify-end gap-1">
-                    {!isMe && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Mensagem para ${member.user.name}`}
-                              onClick={() => openDm.mutate(member.user.id)}
-                            />
-                          }
-                        >
-                          <MessageCircleIcon />
-                        </TooltipTrigger>
-                        <TooltipContent>Mensagem direta</TooltipContent>
-                      </Tooltip>
-                    )}
                     {canEditRole && (
                       <AlertDialog>
                         <AlertDialogTrigger

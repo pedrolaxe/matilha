@@ -157,15 +157,6 @@ describe('Fase 5 (e2e)', () => {
       expect((await notificationsOf('ana', reply.id))[0].readAt).not.toBeNull();
     });
 
-    it('DM notifica a outra pessoa', async () => {
-      // Reaproveita a DM se já existir (200) ou cria (201).
-      const dm = await as('pedro').post('/dms', { userIds: [ids.ana] });
-      expect([200, 201]).toContain(dm.status);
-      const msg = await send('pedro', dm.body.id, `oi na DM ${MARK}`);
-      const [n] = await notificationsOf('ana', msg.id);
-      expect(n.type).toBe('DIRECT');
-    });
-
     it('"Todas as mensagens" avisa tudo e "Nada" silencia até menção', async () => {
       await as('ana').patch(`/channels/${ids.general}/notifications`, { level: 'ALL' }).expect(200);
       const plain = await send('pedro', ids.general, `mensagem comum ${MARK}`);

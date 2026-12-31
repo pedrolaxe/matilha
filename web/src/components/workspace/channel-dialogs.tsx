@@ -183,75 +183,6 @@ export function BrowseChannelsDialog({ open, onOpenChange }: DialogProps) {
   );
 }
 
-/** "Nova mensagem": escolhe pessoas e abre (ou reaproveita) a DM. */
-export function NewMessageDialog({ open, onOpenChange }: DialogProps) {
-  const { slug, me } = useWorkspace();
-  const call = useTenantApi();
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  const members = useTenantQuery<TeamMember[]>(["members"], "/team/members");
-  const [selected, setSelected] = useState<string[]>([]);
-
-  const open_ = useMutation({
-    mutationFn: () => call<{ id: string }>("/dms", { method: "POST", body: { userIds: selected } }),
-    onSuccess: async ({ id }) => {
-      await queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
-      close(false);
-      router.push(`/${slug}/dm/${id}`);
-    },
-    onError: (e) => toast.error(e.message),
-  });
-
-  function close(next: boolean) {
-    onOpenChange(next);
-    if (!next) setSelected([]);
-  }
-
-  const people = (members.data ?? []).filter((m) => m.user.id !== me.user.id);
-
-  return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="gap-0 p-0">
-        <DialogHeader className="p-4 pb-2">
-          <DialogTitle>Nova mensagem</DialogTitle>
-          <DialogDescription>Escolha uma pessoa, ou várias para uma conversa em grupo.</DialogDescription>
-        </DialogHeader>
-        <Command>
-          <CommandInput placeholder="Buscar pessoas…" />
-          <CommandList>
-            <CommandEmpty>Ninguém com esse nome.</CommandEmpty>
-            <CommandGroup>
-              {people.map((m) => {
-                const checked = selected.includes(m.user.id);
-                return (
-                  <CommandItem
-                    key={m.user.id}
-                    value={`${m.user.name} ${m.user.email}`}
-                    onSelect={() =>
-                      setSelected((s) => (checked ? s.filter((id) => id !== m.user.id) : [...s, m.user.id]))
-                    }
-                  >
-                    <UserAvatar name={m.user.name} avatarUrl={m.user.avatarUrl} size="sm" />
-                    <span className="truncate">{m.user.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{m.title}</span>
-                    {checked && <CheckIcon className="ml-auto" />}
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-        <DialogFooter className="m-0">
-          <Button disabled={selected.length === 0 || open_.isPending} onClick={() => open_.mutate()}>
-            {open_.isPending && <Spinner data-icon="inline-start" />}
-            Abrir conversa
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /** "Adicionar pessoas" a um canal (público ou privado) de que eu já sou membro. */
 export function AddMembersDialog({
   open,
@@ -326,22 +257,6 @@ export function AddMembersDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-/** Abre a DM com uma pessoa (botão "Mensagem" da Equipe). */
-export function useOpenDm() {
-  const { slug } = useWorkspace();
-  const call = useTenantApi();
-  const queryClient = useQueryClient();
-  const router = useRouter();
-  return useMutation({
-    mutationFn: (userId: string) => call<{ id: string }>("/dms", { method: "POST", body: { userIds: [userId] } }),
-    onSuccess: async ({ id }) => {
-      await queryClient.invalidateQueries({ queryKey: chatKeys.sidebar(slug) });
-      router.push(`/${slug}/dm/${id}`);
-    },
-    onError: (e) => toast.error(e.message),
-  });
 }
 
 const TOPIC_MAX = 250;

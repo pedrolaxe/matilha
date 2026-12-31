@@ -1,15 +1,5 @@
 export type MemberRole = "OWNER" | "ADMIN" | "TECH_LEAD" | "PO" | "DEV" | "QA" | "MEMBER";
 
-/** Status de presença: o que a pessoa escolhe; "away" também vem sozinho quando ela fica parada. */
-export type PresenceStatus = "available" | "away" | "busy" | "offline";
-export const PRESENCE_STATUSES: PresenceStatus[] = ["available", "away", "busy", "offline"];
-export const PRESENCE_LABEL: Record<PresenceStatus, string> = {
-  available: "Disponível",
-  away: "Ausente",
-  busy: "Ocupado",
-  offline: "Offline",
-};
-
 export const ROLE_LABEL: Record<MemberRole, string> = {
   OWNER: "Dono",
   ADMIN: "Admin",
@@ -86,16 +76,8 @@ export interface UserBrief {
   id: string;
   name: string;
   avatarUrl: string | null;
-  /** Saiu da empresa (só vem nas listas de conversa direta e de membros). */
+  /** Saiu da empresa (só vem na lista de membros do canal). */
   removed?: boolean;
-}
-
-export interface DirectMessage {
-  id: string;
-  members: UserBrief[];
-  lastMessageAt: string | null;
-  unread: number;
-  mentions: number;
 }
 
 export interface AgentDirectMessage {
@@ -109,7 +91,6 @@ export interface AgentDirectMessage {
 export interface Sidebar {
   sections: ChannelSection[];
   channels: Channel[];
-  dms: DirectMessage[];
   agentDms: AgentDirectMessage[];
 }
 
@@ -117,7 +98,7 @@ export interface ChannelDetail {
   id: string;
   name: string | null;
   topic: string | null;
-  kind: "PUBLIC" | "PRIVATE" | "DM" | "AGENT_DM";
+  kind: "PUBLIC" | "PRIVATE" | "AGENT_DM";
   sectionId: string | null;
   createdById: string | null;
   isMember: boolean;

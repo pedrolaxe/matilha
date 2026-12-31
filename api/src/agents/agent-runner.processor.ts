@@ -412,7 +412,6 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       const who = triggeredById ? dir.users.get(triggeredById)?.name : undefined;
       return `${thread}na conversa direta com ${who ?? 'uma pessoa da equipe'}; responda a toda mensagem dela`;
     }
-    if (channel.kind === 'DM') return `${thread}numa conversa direta entre pessoas da equipe`;
     return `${thread}no canal #${channel.name}`;
   }
 }

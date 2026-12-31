@@ -6,7 +6,7 @@ import { CircleAlertIcon, FlaskConicalIcon, MessageSquareTextIcon, PencilIcon, S
 import { toast } from "sonner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader } from "@/components/ui/message";
+import { Message, MessageAvatar, MessageContent, MessageHeader } from "@/components/ui/message";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -39,7 +39,6 @@ export const MessageItem = memo(function MessageItem({
   deletedCount = 1,
   onOpenThread,
   inThread = false,
-  bubbles = false,
 }: {
   message: ChatMessage;
   /** Continuação do mesmo autor: esconde avatar e nome. */
@@ -48,8 +47,6 @@ export const MessageItem = memo(function MessageItem({
   deletedCount?: number;
   onOpenThread?: (messageId: string) => void;
   inThread?: boolean;
-  /** Mensagem direta: bolhas, as suas à direita e as da outra pessoa à esquerda. */
-  bubbles?: boolean;
 }) {
   const { me, isAdmin, slug } = useWorkspace();
   const call = useTenantApi();
@@ -72,8 +69,6 @@ export const MessageItem = memo(function MessageItem({
   const authorName = agent?.name ?? message.user?.name ?? "Sistema";
   const streaming = message.status === "STREAMING";
   const failed = message.status === "ERROR";
-  const bubble = bubbles && !agent && !!message.user;
-  const right = bubble && isMine;
 
   const react = useMutation({
     mutationFn: (emoji: string) => call<ChatMessage>(`/messages/${message.id}/reactions`, { method: "POST", body: { emoji } }),
@@ -114,13 +109,9 @@ export const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <Message
-      align={right ? "end" : "start"}
-      className={cn("group/row px-4 py-1", !bubble && "hover:bg-accent/40", !compact && "pt-2")}
-    >
-      {!right && (
-      <MessageAvatar className={cn("rounded-md bg-transparent", bubble ? "self-end mb-5" : "self-start", compact && !bubble && "h-0")}>
-        {(!compact || bubble) &&
+    <Message className={cn("group/row px-4 py-1 hover:bg-accent/40", !compact && "pt-2")}>
+      <MessageAvatar className={cn("self-start rounded-md bg-transparent", compact && "h-0")}>
+        {!compact &&
           (agent ? (
             <AgentAvatar color={agent.color} />
           ) : message.user ? (
@@ -136,12 +127,9 @@ export const MessageItem = memo(function MessageItem({
             <UserAvatar name={authorName} />
           ))}
       </MessageAvatar>
-      )}
 
       <MessageContent className="gap-1">
-        {bubble ? (
-          !compact && !right && <MessageHeader className="px-3">{authorName}</MessageHeader>
-        ) : !compact && (
+        {!compact && (
           <MessageHeader className="gap-2 px-0 text-sm">
             {!agent && message.user ? (
               <UserProfilePopover
@@ -170,9 +158,9 @@ export const MessageItem = memo(function MessageItem({
             onSave={(text) => edit.mutate(toMentionTokens(text, directory))}
           />
         ) : (
-          <Bubble variant={bubble ? (right ? "default" : "secondary") : "ghost"} align={right ? "end" : "start"} className={cn(!bubble && "w-full max-w-full")}>
+          <Bubble variant="ghost" className="w-full max-w-full">
             <BubbleContent
-              className={cn(agent && "py-1 dark:border-l-[3px] dark:border-l-(--agent)! dark:bg-(--agent)/7!", agent && !bubble && "rounded-none dark:pl-3", bubble && "rounded-2xl px-3.5")}
+              className={cn(agent && "rounded-none py-1 dark:border-l-[3px] dark:border-l-(--agent)! dark:bg-(--agent)/7! dark:pl-3")}
               style={agent ? ({ "--agent": agent.color } as React.CSSProperties) : undefined}
             >
               {streaming && !message.content ? (
@@ -185,16 +173,9 @@ export const MessageItem = memo(function MessageItem({
                   <ChatMarkdown content={message.content} />
                 </div>
               )}
-              {message.editedAt && <span className={cn("text-xs", right ? "opacity-70" : "text-muted-foreground")}> (editada)</span>}
+              {message.editedAt && <span className="text-xs text-muted-foreground"> (editada)</span>}
             </BubbleContent>
           </Bubble>
-        )}
-
-        {bubble && (
-          <MessageFooter className="gap-1">
-            {formatTime(message.createdAt)}
-            {failed && <CircleAlertIcon className="size-3.5 text-destructive" aria-label="Falhou" />}
-          </MessageFooter>
         )}
 
         {streaming && message.content && message.activity && (
@@ -224,7 +205,7 @@ export const MessageItem = memo(function MessageItem({
         )}
 
         {message.reactions.length > 0 && (
-          <div className={cn("flex flex-wrap gap-1", right && "justify-end self-end")}>
+          <div className="flex flex-wrap gap-1">
             {message.reactions.map((r) => {
               const mine = r.userIds.includes(me.user.id);
               const names = r.userIds.map((id) => directory.get("user", id)?.name ?? "alguém").join(", ");
@@ -254,7 +235,7 @@ export const MessageItem = memo(function MessageItem({
           <Button
             variant="link"
             size="xs"
-            className={cn("h-auto w-fit p-0", right && "self-end")}
+            className="h-auto w-fit p-0"
             onClick={() => onOpenThread(message.id)}
           >
             {message.replyCount} {message.replyCount === 1 ? "resposta" : "respostas"}
@@ -268,7 +249,7 @@ export const MessageItem = memo(function MessageItem({
       {!editing && (
         // Dentro da linha (top-0.5), não acima dela: cada item da lista tem content-visibility:auto,
         // que recorta o que passa da borda (com -top-3 a barra perdia o topo).
-        <div className={cn("absolute top-0.5 z-10 hidden", right ? "left-3" : "right-3", "items-center rounded-md border bg-popover p-0.5 shadow-sm group-hover/row:flex has-data-[popup-open]:flex")}>
+        <div className="absolute top-0.5 right-3 z-10 hidden items-center rounded-md border bg-popover p-0.5 shadow-sm group-hover/row:flex has-data-[popup-open]:flex">
           <Tooltip>
             <EmojiPicker
               onPick={(emoji) => react.mutate(emoji)}

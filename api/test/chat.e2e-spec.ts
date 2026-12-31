@@ -198,100 +198,12 @@ describe('Chat (e2e)', () => {
     }
   });
 
-  it('aviso na DM: silenciar não notifica; voltar a "todas" notifica', async () => {
-    const dm = await as('pedro').post('/dms', { userIds: [ids.bruno] }).expect(200);
-    const count = () => prisma.notification.count({ where: { userId: ids.bruno, channelId: dm.body.id } });
-    await as('bruno').patch(`/channels/${dm.body.id}/notifications`, { level: 'NONE' }).expect(200);
-    expect((await as('bruno').get(`/channels/${dm.body.id}`)).body.notifyLevel).toBe('NONE');
-    const before = await count();
-    const quiet = await as('pedro').post(`/channels/${dm.body.id}/messages`, { content: 'silenciosa' }).expect(201);
-    createdMessages.push(quiet.body.id);
-    await new Promise((r) => setTimeout(r, 500));
-    expect(await count()).toBe(before);
-    await as('bruno').patch(`/channels/${dm.body.id}/notifications`, { level: 'ALL' }).expect(200);
-    const loud = await as('pedro').post(`/channels/${dm.body.id}/messages`, { content: 'com aviso' }).expect(201);
-    createdMessages.push(loud.body.id);
-    // O aviso é criado depois da resposta: espera um pouco.
-    for (let i = 0; i < 30 && (await count()) === before; i++) await new Promise((r) => setTimeout(r, 100));
-    expect(await count()).toBe(before + 1);
-  });
-
-  it('DM é reaproveitada e fica fechada para quem não está nela', async () => {
-    // A DM Pedro↔Ana pode já existir no banco de dev: nesse caso não há evento nem limpeza.
-    const before = await as('pedro').get('/channels');
-    const existed = before.body.dms.some((d: { members: { id: string }[] }) =>
-      d.members.length === 1 && d.members[0].id === ids.ana,
-    );
-    const anaSocket = await connect('ana');
-    const changed = existed ? Promise.resolve() : next(anaSocket, 'channel.changed');
-    const first = await as('pedro').post('/dms', { userIds: [ids.ana] }).expect(200);
-    if (!existed) createdChannels.push(first.body.id);
-    await changed;
-
-    const again = await as('ana').post('/dms', { userIds: [ids.pedro] }).expect(200);
-    expect(again.body.id).toBe(first.body.id);
-
-    // A Ana já está na sala da DM sem reconectar.
-    const live = next<{ content: string }>(anaSocket, 'message.created', (m) => m.content === 'só entre nós');
-    const msg = await as('pedro').post(`/channels/${first.body.id}/messages`, { content: 'só entre nós' }).expect(201);
-    createdMessages.push(msg.body.id);
-    await live;
-
-    await as('bruno').get(`/channels/${first.body.id}/messages`).expect(404);
-    await as('bruno').post(`/channels/${first.body.id}/messages`, { content: 'oi' }).expect(404);
-
-    const sidebar = await as('ana').get('/channels');
-    expect(sidebar.body.dms.find((d: { id: string }) => d.id === first.body.id).members[0].id).toBe(ids.pedro);
-  });
-
-  it('excluir DM tira da minha lista; quem saiu da empresa aparece como excluído', async () => {
-    const group = await as('pedro').post('/dms', { userIds: [ids.ana, ids.bruno] }).expect(200);
-    const dmId: string = group.body.id;
-    const pair = await as('pedro').post('/dms', { userIds: [ids.bruno] }).expect(200);
-    const listed = (who: string) =>
-      as(who)
-        .get('/channels')
-        .then((r) => r.body.dms.find((d: { id: string }) => d.id === dmId));
-
-    // Bruno exclui: some só da lista dele; abrir de novo devolve a mesma conversa.
-    await as('bruno').del(`/dms/${dmId}`).expect(204);
-    expect(await listed('bruno')).toBeUndefined();
-    expect(await listed('ana')).toBeDefined();
-    await as('pedro').del(`/dms/${ids.general}`).expect(400);
-    const reopened = await as('bruno').post('/dms', { userIds: [ids.pedro, ids.ana] }).expect(200);
-    expect(reopened.body.id).toBe(dmId);
-    expect(await listed('bruno')).toBeDefined();
-
-    // Na DM 1:1, quem ficou continua escrevendo, e a mensagem traz a conversa de volta para quem excluiu.
-    const pairListed = () =>
-      as('bruno')
-        .get('/channels')
-        .then((r) => r.body.dms.find((d: { id: string }) => d.id === pair.body.id));
-    await as('bruno').del(`/dms/${pair.body.id}`).expect(204);
-    expect(await pairListed()).toBeUndefined();
-    const back = await as('pedro').post(`/channels/${pair.body.id}/messages`, { content: 'voltei' }).expect(201);
-    createdMessages.push(back.body.id);
-    expect(await pairListed()).toMatchObject({ unread: 1 });
-
-    // Bruno removido da empresa: marcado como excluído e a DM 1:1 fecha para envio.
-    const membership = await prisma.membership.findFirstOrThrow({
-      where: { userId: ids.bruno, tenant: { slug: TENANT } },
-      select: { id: true },
-    });
-    await prisma.membership.update({ where: { id: membership.id }, data: { status: 'DISABLED' } });
-    try {
-      const dm = await listed('pedro');
-      expect(dm.members.find((m: { id: string }) => m.id === ids.bruno).removed).toBe(true);
-      expect(dm.members.find((m: { id: string }) => m.id === ids.ana).removed).toBe(false);
-      const detail = await as('pedro').get(`/channels/${pair.body.id}`).expect(200);
-      expect(detail.body.members.find((m: { id: string }) => m.id === ids.bruno).removed).toBe(true);
-      await as('pedro').post(`/channels/${pair.body.id}/messages`, { content: 'oi?' }).expect(403);
-      // No grupo ainda tem a Ana: dá para escrever.
-      const msg = await as('pedro').post(`/channels/${dmId}/messages`, { content: 'seguimos' }).expect(201);
-      createdMessages.push(msg.body.id);
-    } finally {
-      await prisma.membership.update({ where: { id: membership.id }, data: { status: 'ACTIVE' } });
-    }
+  it('conversa direta entre pessoas e status não existem mais', async () => {
+    await as('pedro').post('/dms', { userIds: [ids.ana] }).expect(404);
+    await as('pedro').get('/presence').expect(404);
+    const sidebar = await as('pedro').get('/channels').expect(200);
+    expect(sidebar.body).not.toHaveProperty('dms');
+    expect(sidebar.body).toHaveProperty('agentDms');
   });
 
   it('remover da empresa tira a pessoa dos canais: se voltar, não recupera os privados', async () => {
@@ -301,13 +213,11 @@ describe('Chat (e2e)', () => {
       const member = await prisma.membership.create({ data: { tenantId: tenant.id, userId: user.id } });
       const secret = await as('pedro').post('/channels', { name: `e2e-priv-${Date.now().toString(36)}`, kind: 'PRIVATE', memberIds: [user.id] }).expect(201);
       createdChannels.push(secret.body.id);
-      const dm = await as('pedro').post('/dms', { userIds: [user.id] }).expect(200);
-      createdChannels.push(dm.body.id);
       await as('pedro').del(`/team/members/${member.id}`).expect(204);
       const former = await as('ana').get('/team/former-members').expect(200);
       expect(former.body).toContainEqual({ id: user.id, name: 'Temporária' });
       const left = await prisma.channelMember.findMany({ where: { userId: user.id }, select: { channelId: true } });
-      expect(left.map((m) => m.channelId)).toEqual([dm.body.id]); // só a DM fica
+      expect(left).toEqual([]);
     } finally {
       await prisma.user.delete({ where: { id: user.id } });
     }
@@ -339,46 +249,5 @@ describe('Chat (e2e)', () => {
     sockets.push(socket);
     const error = await next<{ message: string }>(socket, 'auth_error');
     expect(error.message).toMatch(/Token/);
-  });
-
-  it('status: escolhido pela pessoa, ausente sozinho quando ela fica parada, e "offline" some da lista', async () => {
-    type Presence = { userId: string; status: string; online: boolean };
-    // Ausente só quando todas as abas estão paradas: fecha os sockets dos testes anteriores.
-    for (const s of sockets.splice(0)) s.disconnect();
-    await new Promise((r) => setTimeout(r, 200));
-    const anaSocket = await connect('ana');
-    const pedroSocket = await connect('pedro');
-    const pedroIs = (status: string) => next<Presence>(anaSocket, 'presence', (p) => p.userId === ids.pedro && p.status === status);
-    const statusSeenByAna = async () => (await as('ana').get('/presence').expect(200)).body.statuses[ids.pedro] as string | undefined;
-    try {
-      expect(await statusSeenByAna()).toBe('available');
-
-      // Ausente automático: o navegador avisa que parou e que voltou.
-      let change = pedroIs('away');
-      pedroSocket.emit('idle', { idle: true });
-      await change;
-      change = pedroIs('available');
-      pedroSocket.emit('idle', { idle: false });
-      await change;
-
-      // Ocupado escolhido não vira ausente por estar parado.
-      change = pedroIs('busy');
-      await as('pedro').put('/presence', { status: 'busy' }).expect(200);
-      await change;
-      expect((await as('pedro').get('/presence').expect(200)).body.mine).toBe('busy');
-      pedroSocket.emit('idle', { idle: true });
-      await new Promise((r) => setTimeout(r, 200));
-      expect(await statusSeenByAna()).toBe('busy');
-
-      // "Aparecer offline": conectado, mas fora da lista dos outros.
-      change = pedroIs('offline');
-      await as('pedro').put('/presence', { status: 'offline' }).expect(200);
-      expect((await change).online).toBe(false);
-      expect(await statusSeenByAna()).toBeUndefined();
-
-      await as('pedro').put('/presence', { status: 'sumido' }).expect(400);
-    } finally {
-      await as('pedro').put('/presence', { status: 'available' }).expect(200);
-    }
   });
 });

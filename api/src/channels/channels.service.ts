@@ -14,8 +14,6 @@ import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 import { ADMIN_ROLES } from '../tenancy/tenant.guard.js';
 
-const DM_MAX_MEMBERS = 8;
-
 export function normalizeChannelName(raw: string) {
   return raw
     .normalize('NFD')
@@ -50,7 +48,7 @@ export class ChannelsService {
     return (await this.prisma.channelMember.count({ where: { channelId, userId } })) > 0;
   }
 
-  /** Ler: público é aberto a toda a empresa; privado e DM, só membros. */
+  /** Ler: público é aberto a toda a empresa; privado e conversa com agente, só membros. */
   async assertCanRead(channelId: string) {
     const channel = await this.find(channelId);
     const { userId } = this.tenant.require();
@@ -64,14 +62,6 @@ export class ChannelsService {
   async assertCanPost(channelId: string) {
     const channel = await this.assertCanRead(channelId);
     const { userId, tenantId } = this.tenant.require();
-    if (channel.kind === 'DM') {
-      const others = await this.prisma.channelMember.findMany({
-        where: { channelId, memberType: 'USER', userId: { not: userId } },
-        select: { userId: true },
-      });
-      const active = await this.activeUserIds(others.flatMap((o) => (o.userId ? [o.userId] : [])));
-      if (active.size === 0) throw new ForbiddenException('Quem estava nesta conversa foi excluído da empresa');
-    }
     if (!(await this.isMember(channelId, userId))) {
       await this.addUsers(channel.id, [userId]);
       this.realtime.joinChannel(tenantId, [userId], channel.id);
@@ -80,13 +70,13 @@ export class ChannelsService {
     return channel;
   }
 
-  /** Tudo que a sidebar precisa: seções, canais, DMs e não lidas. */
+  /** Tudo que a sidebar precisa: seções, canais, conversas com agentes e não lidas. */
   async sidebar() {
     const { userId, tenantId } = this.tenant.require();
     const [sections, memberships, unread] = await Promise.all([
       this.db.client.channelSection.findMany({ select: { id: true, name: true, order: true }, orderBy: { order: 'asc' } }),
       this.prisma.channelMember.findMany({
-        where: { userId, hiddenAt: null, channel: { tenantId, archivedAt: null } },
+        where: { userId, channel: { tenantId, archivedAt: null } },
         select: {
           channel: {
             select: {
@@ -97,7 +87,6 @@ export class ChannelsService {
               dmKey: true,
               sectionId: true,
               lastMessageAt: true,
-              members: { where: { userId: { not: userId } }, select: { user: { select: userBrief } } },
             },
           },
         },
@@ -105,39 +94,20 @@ export class ChannelsService {
       this.unreadCounts(userId, tenantId),
     ]);
 
-    // Quem foi removido da empresa continua na DM, marcado como "excluído".
-    const dmUserIds = [
-      ...new Set(
-        memberships.flatMap(({ channel }) =>
-          channel.kind === 'DM' ? channel.members.flatMap((m) => (m.user ? [m.user.id] : [])) : [],
-        ),
-      ),
-    ];
-    const active = await this.activeUserIds(dmUserIds);
-
     const channels = [];
-    const dms = [];
     const agentDms = [];
     for (const { channel } of memberships) {
       const counts = unread.get(channel.id) ?? { unread: 0, mentions: 0 };
-      if (channel.kind === 'DM') {
-        dms.push({
-          id: channel.id,
-          members: channel.members.flatMap((m) => (m.user ? [{ ...m.user, removed: !active.has(m.user.id) }] : [])),
-          lastMessageAt: channel.lastMessageAt,
-          ...counts,
-        });
-      } else if (channel.kind === 'AGENT_DM') {
+      if (channel.kind === 'AGENT_DM') {
         const agentId = channel.dmKey?.split(':')[1];
         if (agentId) agentDms.push({ id: channel.id, agentId, lastMessageAt: channel.lastMessageAt, ...counts });
       } else if (channel.kind === 'PUBLIC' || channel.kind === 'PRIVATE') {
-        const { members: _members, dmKey: _dmKey, ...rest } = channel;
+        const { dmKey: _dmKey, ...rest } = channel;
         channels.push({ ...rest, ...counts });
       }
     }
     channels.sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''));
-    dms.sort((a, b) => (b.lastMessageAt?.getTime() ?? 0) - (a.lastMessageAt?.getTime() ?? 0));
-    return { sections, channels, dms, agentDms };
+    return { sections, channels, agentDms };
   }
 
   private async unreadCounts(userId: string, tenantId: string) {
@@ -233,7 +203,7 @@ export class ChannelsService {
 
   async update(channelId: string, input: { name?: string; topic?: string | null; sectionId?: string | null }) {
     const channel = await this.find(channelId);
-    if (channel.kind === 'DM' || channel.kind === 'AGENT_DM') throw new BadRequestException('Conversas diretas não têm nome');
+    if (channel.kind === 'AGENT_DM') throw new BadRequestException('Conversa com agente não tem nome');
     const { userId, tenantId } = this.tenant.require();
     if (!(await this.isMember(channelId, userId))) throw new ForbiddenException('Entre no canal para editá-lo');
     if (input.name !== undefined) this.assertManager(channel.createdById);
@@ -278,8 +248,7 @@ export class ChannelsService {
   }
 
   async leave(channelId: string) {
-    const channel = await this.find(channelId);
-    if (channel.kind === 'DM') throw new BadRequestException('Não dá para sair de uma conversa direta');
+    await this.find(channelId);
     const { userId, tenantId } = this.tenant.require();
     await this.prisma.channelMember.deleteMany({ where: { channelId, userId } });
     await this.notifications.forgetChannel(tenantId, userId, channelId);
@@ -287,36 +256,9 @@ export class ChannelsService {
     this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
   }
 
-  /**
-   * Excluir conversa direta: só esconde da minha lista. Continuo membro, então a outra
-   * pessoa segue podendo escrever, e uma mensagem nova traz a conversa de volta.
-   */
-  async removeDm(channelId: string) {
-    const channel = await this.assertCanRead(channelId);
-    if (channel.kind !== 'DM') throw new BadRequestException('Só conversas diretas podem ser excluídas');
-    const { userId, tenantId } = this.tenant.require();
-    const now = new Date();
-    await this.prisma.channelMember.updateMany({ where: { channelId, userId }, data: { hiddenAt: now, lastReadAt: now } });
-    await this.notifications.forgetChannel(tenantId, userId, channelId);
-    this.realtime.emitToUsers(tenantId, [userId], 'channel.changed', { channelId });
-  }
-
-  /** A conversa volta à lista de quem a excluiu (todos, ou só estas pessoas). */
-  async unhide(channelId: string, userIds?: string[]) {
-    const { tenantId } = this.tenant.require();
-    const hidden = await this.prisma.channelMember.findMany({
-      where: { channelId, hiddenAt: { not: null }, ...(userIds ? { userId: { in: userIds } } : {}) },
-      select: { userId: true },
-    });
-    const ids = hidden.flatMap((m) => (m.userId ? [m.userId] : []));
-    if (!ids.length) return;
-    await this.prisma.channelMember.updateMany({ where: { channelId, userId: { in: ids } }, data: { hiddenAt: null } });
-    this.realtime.emitToUsers(tenantId, ids, 'channel.changed', { channelId });
-  }
-
   async addMembers(channelId: string, rawIds: string[]) {
     const channel = await this.find(channelId);
-    if (channel.kind !== 'PUBLIC' && channel.kind !== 'PRIVATE') throw new BadRequestException('Use uma nova conversa direta');
+    if (channel.kind !== 'PUBLIC' && channel.kind !== 'PRIVATE') throw new BadRequestException('A conversa com o agente é só sua');
     const { userId, tenantId } = this.tenant.require();
     if (!(await this.isMember(channelId, userId))) throw new ForbiddenException('Entre no canal para adicionar pessoas');
     const ids = await this.validUsers(rawIds);
@@ -340,41 +282,6 @@ export class ChannelsService {
     const { count } = await this.prisma.channelMember.updateMany({ where: { channelId, userId }, data: { notifyLevel: level } });
     if (!count) throw new ForbiddenException('Entre no canal para escolher os avisos');
     return { notifyLevel: level };
-  }
-
-  /** Abre (ou reaproveita) a conversa direta com essas pessoas. */
-  async openDm(rawIds: string[]) {
-    const { userId, tenantId } = this.tenant.require();
-    const others = (await this.validUsers(rawIds)).filter((id) => id !== userId);
-    if (others.length === 0) throw new BadRequestException('Escolha pelo menos uma pessoa');
-    const memberIds = [userId, ...others].sort();
-    if (memberIds.length > DM_MAX_MEMBERS) throw new BadRequestException(`Conversas diretas têm no máximo ${DM_MAX_MEMBERS} pessoas`);
-    const dmKey = memberIds.join(',');
-
-    let channel = await this.db.client.channel.findFirst({ where: { dmKey }, select: { id: true } });
-    if (!channel) {
-      try {
-        channel = await this.db.client.channel.create({
-          data: {
-            tenantId,
-            kind: 'DM',
-            dmKey,
-            createdById: userId,
-            members: { create: memberIds.map((id) => ({ memberType: 'USER' as const, userId: id })) },
-          },
-          select: { id: true },
-        });
-      } catch (e) {
-        // Duas pessoas abriram a mesma DM ao mesmo tempo.
-        if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
-        channel = await this.db.client.channel.findFirstOrThrow({ where: { dmKey }, select: { id: true } });
-      }
-      this.realtime.joinChannel(tenantId, memberIds, channel.id);
-      this.realtime.emitToUsers(tenantId, memberIds, 'channel.changed', { channelId: channel.id });
-    } else {
-      await this.unhide(channel.id, [userId]);
-    }
-    return { id: channel.id };
   }
 
   async createSection(name: string) {

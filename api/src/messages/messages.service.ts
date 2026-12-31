@@ -132,9 +132,6 @@ export class MessagesService {
       ]);
     }
 
-    // Quem excluiu a conversa volta a vê-la na lista.
-    if (channel.kind === 'DM') await this.channels.unhide(channelId);
-
     const dto = toMessageDto(message);
     this.realtime.emitToChannel(channelId, 'message.created', dto);
 

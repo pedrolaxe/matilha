@@ -56,7 +56,7 @@ test("login, mensagem, busca e notificações", async ({ page, request }) => {
   }
 });
 
-test("mensagem antiga abre carregada; adicionar pessoas, seções e aviso na DM", async ({ page, request }) => {
+test("mensagem antiga abre carregada; adicionar pessoas e seções", async ({ page, request }) => {
   const headers = await apiHeaders(request);
   const name = `smoke-${MARK}`;
   const channel = (await (await request.post(`${API}/channels`, { headers, data: { name, kind: "PRIVATE" } })).json()) as { id: string };
@@ -79,21 +79,7 @@ test("mensagem antiga abre carregada; adicionar pessoas, seções e aviso na DM"
     await page.keyboard.press("Escape");
 
     await expect(page.getByRole("button", { name: "Nova seção" })).toBeVisible(); // seed: admin
-
-    const dm = (await (await request.post(`${API}/dms`, { headers, data: { userIds: [await anotherUser(request, headers)] } })).json()) as {
-      id: string;
-    };
-    await page.goto(`/${TENANT}/dm/${dm.id}`);
-    await page.getByRole("button", { name: "Avisos desta conversa" }).click();
-    await page.getByRole("menuitem", { name: "Notificações" }).hover();
-    await expect(page.getByRole("menuitemradio", { name: "Nada (silenciada)" })).toBeVisible();
   } finally {
     await request.post(`${API}/channels/${channel.id}/archive`, { headers });
   }
 });
-
-async function anotherUser(request: APIRequestContext, headers: Record<string, string>) {
-  const me = (await (await request.get(`${API}/auth/me`, { headers })).json()) as { user: { id: string } };
-  const members = (await (await request.get(`${API}/team/members`, { headers })).json()) as { user: { id: string } }[];
-  return members.find((m) => m.user.id !== me.user.id)!.user.id;
-}

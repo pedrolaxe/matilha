@@ -8,7 +8,7 @@ O sistema se chamava Agent Central. Só o nome visível mudou: o repositório, a
 
 ## O que tem
 
-- **Conversas:** canais públicos e privados, DMs, threads, busca (Ctrl+K), notificações e presença.
+- **Conversas:** canais públicos e privados, conversa 1:1 com cada agente, threads, busca (Ctrl+K) e notificações.
 - **Agentes:** cada um com instruções, modelo, ferramentas e uma cor, que é a do lobinho dele. Respondem quando são citados com @, chamam uns aos outros e pedem aprovação antes de mudar algo fora.
 - **Rotinas:** pedidos em dias e horários fixos, vistos e editados numa agenda semanal. Só rodam com a API e o Docker ligados.
 - **Gatilhos e memória:** um webhook (Sentry, Azure DevOps ou JSON) aciona um agente, e cada agente guarda fatos entre conversas.
@@ -57,7 +57,7 @@ pnpm dev
 - O backup roda todo dia às 13h pela tarefa "Agent Central - backup do banco" do Agendador do Windows (ou quando o PC ligar, se estava desligado), se o Docker abrir em até 5 minutos. O resultado fica em `backup.log`, na pasta dos backups. `BACKUP_DIR` e `BACKUP_KEEP` mudam a pasta e a quantidade.
 - Guarde o `api/.env` em outro lugar seguro: sem a mesma `APP_ENCRYPTION_KEY`, o backup volta, mas as chaves e os tokens das integrações não abrem.
 - Para restaurar: `pnpm db:up`, pare o `pnpm dev` e rode `pnpm db:restore --aplicar` (usa o mais recente; ou passe o caminho do `.dump`). O banco de antes é renomeado para `agent_central_antes_<data>`, não apagado. Em uma máquina nova, faça isso no lugar de `db:migrate` e `db:seed`.
-- O Redis não entra no backup: guarda só filas, cache e presença. As rotinas voltam ao agendador quando a API sobe.
+- O Redis não entra no backup: guarda só filas e cache. As rotinas voltam ao agendador quando a API sobe.
 
 ## Testes
 

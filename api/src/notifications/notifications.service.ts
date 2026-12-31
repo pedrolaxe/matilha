@@ -86,7 +86,7 @@ export type NotificationDto = ReturnType<typeof toDto>;
 /**
  * Sino de notificações. Quem recebe:
  * - menção (`<@user:id>`), em canal que a pessoa pode ler;
- * - qualquer mensagem de DM ou do 1:1 com agente;
+ * - qualquer mensagem do 1:1 com agente;
  * - resposta numa thread em que a pessoa escreveu, respondeu ou foi mencionada;
  * - toda mensagem de um canal em que a pessoa escolheu "Todas as mensagens";
  * - ação de agente esperando a aprovação dela.
@@ -132,7 +132,7 @@ export class NotificationsService implements OnModuleInit {
     for (const m of message.mentions) {
       if (m.type === 'user' && (!isPrivate || levels.has(m.id))) add(m.id, 'MENTION');
     }
-    if (channel.kind === 'DM' || channel.kind === 'AGENT_DM') {
+    if (channel.kind === 'AGENT_DM') {
       for (const userId of levels.keys()) add(userId, 'DIRECT');
     } else if (message.parentId) {
       for (const userId of await this.threadParticipants(message.parentId)) {
