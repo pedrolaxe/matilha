@@ -39,9 +39,9 @@ agent-central/
 |---|---|---|
 | Front | Next.js 16 + shadcn/ui + Tailwind, tema escuro como o da imagem | Pedido; mesmo padrão da Central STV |
 | Back | NestJS 11 + Prisma | Módulos claros; Prisma dá migrations e tipos |
-| Banco | Postgres 17 no Docker (porta **5433**, para não brigar com outros Postgres locais) | Pedido |
+| Banco | Postgres 17: no Docker (porta **5433**, para não brigar com outros Postgres locais) ou embutido, sem Docker (5434, `LOCAL_POSTGRES=true`) | Pedido |
 | Tempo real | Socket.IO (`@nestjs/websockets`), salas por canal | Mensagens, digitando, presença, streaming dos agentes |
-| Fila | Redis + BullMQ | As respostas dos agentes rodam fora do request, com retry e limite de concorrência |
+| Fila | Redis + BullMQ, ou Postgres no modo local (sem `REDIS_URL`) | As respostas dos agentes rodam fora do request, com retry e limite de concorrência |
 | LLM | OpenRouter (API compatível com OpenAI, SDK `openai` com `baseURL`) | Pedido: mais barato que Claude direto; o modelo é escolhido por agente |
 | Auth | JWT de acesso (15 min) + refresh token em cookie httpOnly, senha com argon2 | Simples e sem dependência externa |
 
