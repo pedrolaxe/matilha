@@ -11,7 +11,8 @@ export const AGENT_LIMITS = {
   /** Mensagens de histórico mandadas ao modelo e teto de caracteres. */
   historyMessages: 20,
   historyChars: 24_000,
-  /** Teto das memórias no prompt (as mais novas primeiro). */
+  /** Quantas memórias vão ao prompt, no máximo, e o teto de caracteres delas (as mais novas primeiro). */
+  memories: 40,
   memoryChars: 6_000,
 } as const;
 
@@ -186,8 +187,8 @@ function memorySection(memories: PromptMemory[]) {
 }
 
 /** Memórias que cabem no teto, na ordem recebida (fatos primeiro, depois as mais novas). */
-function fitMemories(memories: NonNullable<PromptInput['memories']>) {
-  const kept: typeof memories = [];
+export function fitMemories<T extends { content: string }>(memories: T[]) {
+  const kept: T[] = [];
   let total = 0;
   for (const m of memories) {
     total += m.content.length + 60; // id e data

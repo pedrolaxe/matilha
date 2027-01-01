@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BrainIcon, ClockIcon, FlaskConicalIcon, PlayIcon, PlusIcon, RefreshCwIcon, TrashIcon, ZapIcon } from "lucide-react";
+import { ClockIcon, FlaskConicalIcon, PlayIcon, PlusIcon, RefreshCwIcon, TrashIcon, ZapIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,9 +23,9 @@ import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspa
 import { API_URL } from "@/lib/api";
 import { AgentEvals } from "./agent-evals";
 import { ChannelSelect, RoutineForm, useRefreshRoutines } from "./routine-form";
-import type { Agent, AgentMemory, AgentRoutine, AgentTrigger } from "@/lib/types";
+import type { Agent, AgentRoutine, AgentTrigger } from "@/lib/types";
 
-type Tab = "routines" | "triggers" | "memory" | "evals";
+type Tab = "routines" | "triggers" | "evals";
 
 const SOURCE_LABEL: Record<AgentTrigger["source"], string> = { sentry: "Sentry", "azure-devops": "Azure DevOps", generic: "JSON genérico" };
 const SOURCE_HELP: Record<AgentTrigger["source"], string> = {
@@ -40,8 +39,8 @@ function when(iso: string | null) {
 }
 
 /**
- * Automação do agente: rotinas agendadas, gatilhos por webhook e a memória
- * dele. Admins configuram; quem não é admin vê rotinas e memória.
+ * Automação do agente: rotinas agendadas, gatilhos por webhook e
+ * avaliações. Admins configuram; quem não é admin vê as rotinas.
  */
 export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Agent; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { isAdmin } = useWorkspace();
@@ -52,7 +51,7 @@ export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Age
       <SheetContent className="w-full gap-0 data-[side=right]:sm:max-w-2xl">
         <SheetHeader className="border-b">
           <SheetTitle>Automação de {agent.name}</SheetTitle>
-          <SheetDescription>O que o agente faz sozinho (no horário, quando um sistema avisa), o que ele lembra e como ele se sai nos casos de avaliação.</SheetDescription>
+          <SheetDescription>O que o agente faz sozinho (no horário, quando um sistema avisa) e como ele se sai nos casos de avaliação.</SheetDescription>
           <ToggleGroup variant="outline" size="sm" className="mt-2 flex-wrap" value={[tab]} onValueChange={(v) => v[0] && setTab(v[0] as Tab)}>
             <ToggleGroupItem value="routines">
               <ClockIcon />
@@ -64,10 +63,6 @@ export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Age
                 Gatilhos
               </ToggleGroupItem>
             )}
-            <ToggleGroupItem value="memory">
-              <BrainIcon />
-              Memória
-            </ToggleGroupItem>
             <ToggleGroupItem value="evals">
               <FlaskConicalIcon />
               Avaliações
@@ -77,7 +72,6 @@ export function AgentAutomationSheet({ agent, open, onOpenChange }: { agent: Age
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           {tab === "routines" && <Routines agent={agent} />}
           {tab === "triggers" && isAdmin && <Triggers agent={agent} />}
-          {tab === "memory" && <Memory agent={agent} />}
           {tab === "evals" && <AgentEvals agent={agent} />}
         </div>
       </SheetContent>
@@ -383,120 +377,5 @@ function TriggerForm({ agent, onDone }: { agent: Agent; onDone: () => void }) {
         </div>
       </FieldGroup>
     </form>
-  );
-}
-
-// ---------------- Memória ----------------
-
-function MemoryKindBadge({ memory }: { memory: AgentMemory }) {
-  if (memory.kind === "FACT") return <Badge variant="secondary">Fato</Badge>;
-  if (memory.expired) return <Badge variant="outline">Evento vencido</Badge>;
-  const expires = memory.expiresAt ? new Date(memory.expiresAt) : null;
-  return (
-    <Badge variant="outline">
-      Evento{expires ? ` · até ${expires.toLocaleDateString("pt-BR", { day: "numeric", month: "short" })}` : ""}
-    </Badge>
-  );
-}
-
-function Memory({ agent }: { agent: Agent }) {
-  const { slug, isAdmin } = useWorkspace();
-  const call = useTenantApi();
-  const queryClient = useQueryClient();
-  const key = ["tenant", slug, "agent-memories", agent.id];
-  const list = useTenantQuery<AgentMemory[]>(["agent-memories", agent.id], `/agents/${agent.id}/memories`);
-  const [content, setContent] = useState("");
-  const [kind, setKind] = useState<AgentMemory["kind"]>("FACT");
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key });
-
-  const add = useMutation({
-    mutationFn: () => call(`/agents/${agent.id}/memories`, { method: "POST", body: { content, kind } }),
-    onSuccess: () => {
-      setContent("");
-      refresh();
-    },
-    onError: (e) => toast.error(e.message),
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => call(`/memories/${id}`, { method: "DELETE" }),
-    onSuccess: refresh,
-    onError: (e) => toast.error(e.message),
-  });
-
-  if (list.isPending) return <Skeleton className="h-24 w-full" />;
-  const memories = list.data ?? [];
-
-  return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        {agent.name} guarda aqui o que vai importar depois. <strong>Fatos</strong> valem sempre (preferências, regras, decisões);{" "}
-        <strong>eventos</strong> são o que aconteceu e saem da memória em 30 dias. Se uma tarefa citada mudar de status, o agente vê a
-        anotação como desatualizada e a corrige. O que foi guardado num canal privado ou numa conversa direta só aparece (e só é usado) ali.
-      </p>
-      {isAdmin && (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (content.trim().length >= 3) add.mutate();
-          }}
-        >
-          <ToggleGroup variant="outline" size="sm" value={[kind]} onValueChange={(v) => v[0] && setKind(v[0] as AgentMemory["kind"])}>
-            <ToggleGroupItem value="FACT">Fato (vale sempre)</ToggleGroupItem>
-            <ToggleGroupItem value="EVENT">Evento (30 dias)</ToggleGroupItem>
-          </ToggleGroup>
-          <div className="flex gap-2">
-            <Input
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder={kind === "FACT" ? "Ex.: o Pedro prefere planos com no máximo 6 passos" : "Ex.: a NOW-861 foi para STG em 28/11"}
-              maxLength={500}
-              aria-label="O que guardar"
-            />
-            <Button type="submit" variant="secondary" disabled={add.isPending || content.trim().length < 3}>
-              Guardar
-            </Button>
-          </div>
-        </form>
-      )}
-      <Separator />
-      {memories.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <BrainIcon />
-            </EmptyMedia>
-            <EmptyTitle>Nada guardado ainda</EmptyTitle>
-            <EmptyDescription>Peça no chat: &quot;guarde que …&quot;, ou o agente guarda sozinho quando algo vai importar depois.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <ItemGroup className="gap-1">
-          {memories.map((m) => (
-            <Item key={m.id} size="sm" className="items-start px-0">
-              <ItemContent className="min-w-0">
-                <p className="text-sm">{m.content}</p>
-                <ItemDescription className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                  <MemoryKindBadge memory={m} />
-                  {when(m.createdAt)}
-                  {m.channel
-                    ? m.channel.kind === "PUBLIC" || m.channel.kind === "PRIVATE"
-                      ? ` · em #${m.channel.name}`
-                      : " · numa conversa direta"
-                    : " · adicionada na tela"}
-                </ItemDescription>
-              </ItemContent>
-              {isAdmin && (
-                <ItemActions>
-                  <Button variant="ghost" size="icon-sm" aria-label="Apagar da memória" disabled={remove.isPending} onClick={() => remove.mutate(m.id)}>
-                    <TrashIcon />
-                  </Button>
-                </ItemActions>
-              )}
-            </Item>
-          ))}
-        </ItemGroup>
-      )}
-    </>
   );
 }

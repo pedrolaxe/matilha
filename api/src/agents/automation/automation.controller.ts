@@ -31,6 +31,8 @@ const triggerSchema = z.object({
 });
 
 const memorySchema = z.object({ content: z.string().trim().min(3).max(500), kind: z.enum(['FACT', 'EVENT']).default('FACT') });
+// Sem padrão no tipo: uma edição que o esqueça não pode transformar evento em fato.
+const memoryEditSchema = memorySchema.extend({ kind: z.enum(['FACT', 'EVENT']) });
 
 /** Rotinas, gatilhos e memória de cada agente (admins configuram; todos veem). */
 @TenantScoped()
@@ -120,6 +122,12 @@ export class AutomationController {
   @TenantRoles(...ADMIN_ROLES)
   addMemory(@Param('id', ParseUUIDPipe) id: string, @Body({ schema: memorySchema }) body: z.infer<typeof memorySchema>) {
     return this.automation.addMemory(id, body.content, body.kind);
+  }
+
+  @Patch('memories/:id')
+  @TenantRoles(...ADMIN_ROLES)
+  updateMemory(@Param('id', ParseUUIDPipe) id: string, @Body({ schema: memoryEditSchema }) body: z.infer<typeof memoryEditSchema>) {
+    return this.automation.updateMemory(id, body);
   }
 
   @Delete('memories/:id')

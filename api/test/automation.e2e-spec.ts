@@ -222,6 +222,24 @@ describe('Agentes proativos (e2e)', () => {
     const seen = (who: string) => as(who).get(`/agents/${ids.po}/memories`).then((r) => r.body.map((m: { id: string }) => m.id));
     expect(await seen('pedro')).toContain(saved.id);
     expect(await seen('ana')).not.toContain(saved.id);
+    // Editar: só admin que lê o canal; a origem fica, e fato que vira evento ganha prazo.
+    const edit = (who: string, id: string, body: object) => as(who).patch(`/memories/${id}`, body);
+    await edit('ana', saved.id, { content: 'não pode', kind: 'FACT' }).expect(403);
+    await edit('pedro', saved.id, { content: 'sem tipo' }).expect(400);
+    const edited = await edit('pedro', saved.id, { content: 'O Pedro prefere planos com até 5 passos.', kind: 'EVENT' }).expect(200);
+    expect(new Date(edited.body.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    expect(await prisma.agentMemory.findUnique({ where: { id: saved.id } })).toMatchObject({
+      channelId: ids.channel,
+      content: 'O Pedro prefere planos com até 5 passos.',
+      kind: 'EVENT',
+    });
+    // Evento editado mantém o prazo que tinha.
+    const sameExpiry = await edit('pedro', added.body.id, { content: 'A NOW-861 foi para STG em 29/11.', kind: 'EVENT' }).expect(200);
+    expect(sameExpiry.body.expiresAt).toBe(added.body.expiresAt);
+    // O que vai ao prompt na conversa 1:1: a da tela, sim; a do canal privado, só nele.
+    const context = (await as('pedro').get(`/agents/${ids.po}/memories`).expect(200)).body as { id: string; context: string }[];
+    expect(context.find((m) => m.id === added.body.id)?.context).toBe('SENT');
+    expect(context.find((m) => m.id === saved.id)?.context).toBe('OTHER_CHANNEL');
     const forget = box.tools.get('memory_forget')!;
     expect(await forget.tool.run(null, { id: saved.id })).toEqual({ forgotten: true });
     expect(await forget.tool.run(null, { id: saved.id })).toEqual({ error: 'Fato não encontrado' });

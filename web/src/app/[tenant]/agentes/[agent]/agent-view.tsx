@@ -4,17 +4,29 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PencilIcon, WorkflowIcon } from "lucide-react";
+import { BrainIcon, PencilIcon, WorkflowIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentAutomationSheet } from "@/components/agents/agent-automation-sheet";
+import { AgentMemoryPanel } from "@/components/agents/agent-memory-panel";
 import { AgentAvatar } from "@/components/avatars";
 import { Conversation } from "@/components/chat/conversation";
 import { PageHeader } from "@/components/workspace/page-header";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import type { Agent } from "@/lib/types";
+
+const MEMORY_KEY = "agent-memory-panel";
+
+/** Aberto ao lado da conversa quando há espaço, salvo se a pessoa fechou da última vez. */
+function memoryStartsOpen() {
+  try {
+    return window.matchMedia("(min-width: 1280px)").matches && localStorage.getItem(MEMORY_KEY) !== "closed";
+  } catch {
+    return false;
+  }
+}
 
 /** Canal 1:1 com um agente: ele responde a toda mensagem, sem @. */
 export function AgentView() {
@@ -26,6 +38,15 @@ export function AgentView() {
 
   const queryClient = useQueryClient();
   const [automationOpen, setAutomationOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(memoryStartsOpen);
+  function toggleMemory(open: boolean) {
+    setMemoryOpen(open);
+    try {
+      localStorage.setItem(MEMORY_KEY, open ? "open" : "closed");
+    } catch {
+      // Sem localStorage, só não lembra da escolha.
+    }
+  }
   const suggestionsKey = ["tenant", slug, "agent-suggestions", agent?.id];
   const suggestions = useQuery({
     queryKey: suggestionsKey,
@@ -73,6 +94,7 @@ export function AgentView() {
       label={agent.name}
       canPost
       placeholder={`Mensagem para ${agent.name}`}
+      aside={memoryOpen && <AgentMemoryPanel key={agent.id} agent={agent} onClose={() => toggleMemory(false)} />}
       suggestions={{
         items: suggestions.data?.suggestions ?? [],
         loading: suggestions.isPending,
@@ -89,6 +111,10 @@ export function AgentView() {
               <Badge variant="outline" className="max-lg:hidden">
                 {agent.model}
               </Badge>
+              <Button variant="ghost" size="sm" aria-expanded={memoryOpen} onClick={() => toggleMemory(!memoryOpen)}>
+                <BrainIcon data-icon="inline-start" />
+                <span className="max-md:sr-only">Memórias</span>
+              </Button>
               <Button variant="ghost" size="sm" onClick={() => setAutomationOpen(true)}>
                 <WorkflowIcon data-icon="inline-start" />
                 <span className="max-md:sr-only">Automação</span>

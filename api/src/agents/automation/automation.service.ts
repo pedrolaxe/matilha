@@ -4,10 +4,13 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import type { Env } from '../../config/env.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../realtime/redis.service.js';
 import { TenantContext } from '../../tenancy/tenant-context.js';
 import { TenantPrisma } from '../../tenancy/tenant-prisma.service.js';
+import { AGENT_LIMITS, fitMemories } from '../agent-context.js';
+import { agentIdFromDmKey } from '../agents.service.js';
 import { AgentToolsService, eventExpiry } from '../agent-tools.service.js';
 import { AgentAutomationService } from './agent-automation.service.js';
 import { HOOK_PREFIX, parseHook, passesFilter, SOURCE_LABEL, type HookSource } from './hooks.js';
@@ -299,12 +302,24 @@ export class AutomationService implements OnApplicationBootstrap {
         kind: true,
         expiresAt: true,
         refs: true,
-        channel: { select: { name: true, kind: true } },
+        channel: { select: { name: true, kind: true, dmKey: true } },
       },
       orderBy: [{ kind: 'asc' }, { createdAt: 'desc' }],
     });
     const now = Date.now();
-    return rows.map((m) => ({ ...m, expired: !!m.expiresAt && m.expiresAt.getTime() < now }));
+    const list = rows.map(({ channel, ...m }) => ({
+      ...m,
+      channel: channel && { name: channel.name, kind: channel.kind },
+      expired: !!m.expiresAt && m.expiresAt.getTime() < now,
+      // Mesmo recorte do AgentRunnerProcessor para a conversa 1:1 da pessoa com este agente.
+      usable: !channel || channel.kind === 'PUBLIC' || (channel.kind === 'AGENT_DM' && agentIdFromDmKey(channel.dmKey) === agentId),
+    }));
+    const sent = new Set(fitMemories(list.filter((m) => m.usable && !m.expired).slice(0, AGENT_LIMITS.memories)).map((m) => m.id));
+    return list.map(({ usable, ...m }) => ({
+      ...m,
+      /** SENT vai ao prompt nesta conversa; OTHER_CHANNEL só vale onde foi guardada; OVER_LIMIT não coube. */
+      context: m.expired ? 'EXPIRED' : !usable ? 'OTHER_CHANNEL' : sent.has(m.id) ? 'SENT' : 'OVER_LIMIT',
+    }));
   }
 
   async addMemory(agentId: string, content: string, kind: 'FACT' | 'EVENT' = 'FACT') {
@@ -320,18 +335,45 @@ export class AutomationService implements OnApplicationBootstrap {
     });
   }
 
+  /** Corrige o texto ou o tipo. O canal de origem fica: memória de conversa privada continua só dela. */
+  async updateMemory(id: string, input: { content: string; kind: 'FACT' | 'EVENT' }) {
+    const m = await this.memory(id);
+    const refs = input.content === m.content ? undefined : await this.tools.taskRefs(this.tenant.require().tenantId, input.content);
+    // Evento mantém o prazo que tinha; ganha um novo se era fato ou já tinha vencido.
+    const live = m.kind === 'EVENT' && m.expiresAt && m.expiresAt > new Date();
+    return this.db.client.agentMemory.update({
+      where: { id },
+      data: {
+        content: input.content,
+        kind: input.kind,
+        expiresAt: input.kind === 'FACT' ? null : live ? m.expiresAt : eventExpiry(),
+        ...(refs && { refs: refs.length ? refs : Prisma.DbNull }),
+      },
+      select: { id: true, content: true, messageId: true, createdAt: true, kind: true, expiresAt: true, refs: true },
+    });
+  }
+
   async deleteMemory(id: string) {
-    const { userId } = this.tenant.require();
-    const m = await this.db.client.agentMemory.findFirst({ where: { id, ...this.readableMemory(userId) }, select: { id: true } });
-    if (!m) throw new NotFoundException('Memória não encontrada');
+    await this.memory(id);
     await this.db.client.agentMemory.delete({ where: { id } });
   }
 
+  private async memory(id: string) {
+    const { userId } = this.tenant.require();
+    const m = await this.db.client.agentMemory.findFirst({
+      where: { id, ...this.readableMemory(userId) },
+      select: { content: true, kind: true, expiresAt: true },
+    });
+    if (!m) throw new NotFoundException('Memória não encontrada');
+    return m;
+  }
+
+  /** Canal público arquivado entra: o que foi guardado nele continua indo ao prompt. */
   private readableMemory(userId: string) {
     return {
       OR: [
         { channelId: null },
-        { channel: { archivedAt: null, OR: [{ kind: 'PUBLIC' as const }, { members: { some: { userId } } }] } },
+        { channel: { OR: [{ kind: 'PUBLIC' as const }, { archivedAt: null, members: { some: { userId } } }] } },
       ],
     };
   }

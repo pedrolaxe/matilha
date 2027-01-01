@@ -86,7 +86,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     const refreshHome = debounce(() => queryClient.invalidateQueries({ queryKey: chatKeys.home(slug) }), 300);
     socket.on("message.updated", (message: ChatMessage) => {
       upsertMessage(queryClient, slug, message);
-      if (message.agent && message.status !== "STREAMING") refreshHome();
+      if (message.agent && message.status !== "STREAMING") {
+        refreshHome();
+        // Ele pode ter guardado ou apagado algo enquanto respondia.
+        queryClient.invalidateQueries({ queryKey: chatKeys.memories(slug, message.agent.id) });
+      }
     });
     socket.on(
       "message.delta",

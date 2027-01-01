@@ -481,8 +481,8 @@ export interface AgentMemory {
   /** FACT vale sempre; EVENT é o que aconteceu e vence em `expiresAt` (30 dias). */
   kind: "FACT" | "EVENT";
   expiresAt: string | null;
-  /** Evento que passou do prazo: não vai mais ao prompt. */
-  expired?: boolean;
+  /** Vai ao prompt na conversa 1:1 da pessoa com o agente? E, se não vai, por quê. */
+  context: "SENT" | "OTHER_CHANNEL" | "OVER_LIMIT" | "EXPIRED";
   /** Tarefas citadas e o status de quando foi guardada. */
   refs: { key: string; status: string }[] | null;
 }

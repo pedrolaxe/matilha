@@ -28,6 +28,7 @@ export function Conversation({
   canPost,
   onJoin,
   suggestions,
+  aside,
 }: {
   channelId: string;
   /** "#general" ou o nome do agente: usado no painel da thread. */
@@ -40,6 +41,8 @@ export function Conversation({
   onJoin?: () => void;
   /** Pedidos sugeridos acima da caixa (página do agente). */
   suggestions?: SuggestionsProps;
+  /** Coluna à direita (memórias do agente). A thread aberta toma o lugar dela; em tela estreita, ela cobre a conversa. */
+  aside?: React.ReactNode;
 }) {
   const [draft, setDraft] = useState<{ id: number; text: string } | undefined>(undefined);
   const { slug } = useWorkspace();
@@ -80,7 +83,7 @@ export function Conversation({
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${threadId ? "max-md:hidden" : ""}`}>
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${threadId ? "max-md:hidden" : aside ? "max-lg:hidden" : ""}`}>
         {header}
         <MessageList channelId={channelId} emptyState={emptyState} onOpenThread={openThread} />
         <TypingIndicator channelId={channelId} />
@@ -106,6 +109,7 @@ export function Conversation({
         )}
       </div>
       {threadId && <ThreadPanel parentId={threadId} channelId={channelId} channelLabel={label} onClose={closeThread} />}
+      {!threadId && aside}
     </div>
   );
 }

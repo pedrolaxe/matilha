@@ -19,8 +19,6 @@ const DELTA_EVERY_MS = 100;
 const CANCEL_POLL_MS = 500;
 /** Rodadas de ferramenta por resposta (ex.: procurar, depois ler uma issue). */
 export const MAX_TOOL_ROUNDS = 6;
-/** Fatos da memória do agente que entram no prompt (os mais novos). */
-const MEMORIES_IN_PROMPT = 40;
 /** Rodadas extras quando a resposta é cortada pelo max_tokens. */
 export const MAX_CONTINUATIONS = 2;
 export const CONTINUE_PROMPT = 'Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.';
@@ -98,7 +96,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     if (!llm.apiKey) {
       await this.messages.notice(
         { ...place, parentId },
-        'Não há chave do OpenRouter configurada. Um admin pode colocar a chave na página **Agentes** (engrenagem ao lado de “Agentes” na sidebar).',
+        'Não há chave do OpenRouter configurada. Um admin pode colocar a chave em **Configurações → OpenRouter**.',
       );
       await finishRun({ status: 'ERROR', error: 'Sem chave do OpenRouter' });
       return;
@@ -106,7 +104,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     if (llm.budgetUsd !== null && llm.spentUsd >= llm.budgetUsd) {
       await this.messages.notice(
         { ...place, parentId },
-        `O orçamento mensal de agentes desta empresa (US$ ${llm.budgetUsd.toFixed(2)}) acabou. Um admin pode aumentá-lo na página **Agentes** (engrenagem ao lado de “Agentes” na sidebar).`,
+        `O orçamento mensal de agentes desta empresa (US$ ${llm.budgetUsd.toFixed(2)}) acabou. Um admin pode aumentá-lo em **Configurações → OpenRouter**.`,
       );
       await finishRun({ status: 'ERROR', error: 'Orçamento mensal atingido' });
       return;
@@ -128,7 +126,7 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
       },
       select: { id: true, content: true, createdAt: true, kind: true, refs: true },
       orderBy: [{ kind: 'asc' }, { createdAt: 'desc' }], // fatos (valem sempre) antes dos eventos
-      take: MEMORIES_IN_PROMPT,
+      take: AGENT_LIMITS.memories,
     });
     // Tarefa citada que mudou de status desde que o agente guardou: vai marcada.
     const stale = await this.tools.staleNotes(run.tenantId, memories);
