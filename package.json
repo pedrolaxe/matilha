@@ -1,6 +1,7 @@
 {
   "name": "agent-central",
   "private": true,
+  "license": "MIT",
   "packageManager": "pnpm@10.34.6",
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,magenta \"pnpm --filter api start:dev\" \"pnpm --filter web dev\"",

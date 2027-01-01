@@ -65,3 +65,7 @@ pnpm dev
 
 - API: `pnpm --filter api test` (unitários) e `pnpm --filter api test:e2e` (exige o Postgres e o Redis rodando; usa um banco próprio, `agent_central_e2e`).
 - Front: `pnpm --filter web test:e2e` (Playwright com o Chrome instalado). Usa o `pnpm dev` rodando e a empresa Studio 1001 do seed.
+
+## Licença
+
+[MIT](LICENSE).
