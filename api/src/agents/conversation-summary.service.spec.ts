@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Queue } from 'bullmq';
+import type { JobQueues } from '../jobs/job-queues.js';
 import type { ChatChunk, ChatRequest, LlmClient } from '../llm/llm-client.js';
 import type { LlmConfigService } from '../llm/llm-config.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -37,7 +37,7 @@ describe('ConversationSummaryService', () => {
       prisma as unknown as PrismaService,
       llm as unknown as LlmClient,
       { resolve } as unknown as LlmConfigService,
-      { add: vi.fn() } as unknown as Queue<SummaryJob>,
+      { add: vi.fn() } as unknown as JobQueues,
     );
 
   beforeEach(() => {

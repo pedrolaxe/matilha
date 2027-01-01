@@ -8,6 +8,9 @@ const url = new URL(process.env.DATABASE_URL!);
 url.pathname = '/agent_central_e2e';
 process.env.E2E_DATABASE_URL = url.toString();
 
+/** `test:e2e:local`: os mesmos testes sem Redis (filas no Postgres, cache na memória). */
+const semRedis = process.argv.includes('sem-redis');
+
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
@@ -18,6 +21,7 @@ export default defineConfig({
     // Fila própria: o worker do `pnpm dev` não pega os jobs do teste (nem o contrário).
     env: {
       DATABASE_URL: url.toString(),
+      ...(semRedis && { REDIS_URL: '' }),
       REDIS_PREFIX: 'ac-e2e', RATE_LIMIT_PER_MINUTE: '100000', AUTH_RATE_LIMIT_PER_MINUTE: '100000',
       JIRA_GATEWAY_URL: 'http://127.0.0.1:4198',
       AZURE_DEVOPS_URL: 'http://127.0.0.1:4197',

@@ -1,10 +1,12 @@
-// Peças comuns do backup e da restauração: tudo roda dentro do contêiner do Postgres do docker-compose.
+// Peças comuns do backup e da restauração. Os .dump (pg_dump) rodam dentro do contêiner do docker-compose;
+// os .ndjson.gz (Postgres local e página Banco de dados) são do database-dump.ts da API.
 import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DB = 'agent_central';
+export const BACKUP_NAME = /^agent_central-\d{8}-\d{6}\.(dump|ndjson\.gz)$/;
 export const DB_USER = 'agent';
 export const BACKUP_DIR = process.env.BACKUP_DIR || 'P:/Backups/agent-central';
 

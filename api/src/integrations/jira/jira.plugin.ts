@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import type { Env } from '../../config/env.js';
-import { RedisService } from '../../realtime/redis.service.js';
+import { KeyValueStore } from '../../store/key-value-store.js';
 import {
   IntegrationError,
   type AgentTool,
@@ -101,14 +101,14 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
 
   constructor(
     config: ConfigService<Env, true>,
-    private readonly redis: RedisService,
+    private readonly store: KeyValueStore,
   ) {
     this.configSchema = buildSchema(config.get('NODE_ENV', { infer: true }) === 'production');
-    this.redisPrefix = config.get('REDIS_PREFIX', { infer: true });
+    this.cachePrefix = config.get('REDIS_PREFIX', { infer: true });
     this.gatewayUrl = config.get('JIRA_GATEWAY_URL', { infer: true }).replace(/\/+$/, '');
   }
 
-  private readonly redisPrefix: string;
+  private readonly cachePrefix: string;
   private readonly gatewayUrl: string;
   /** Conta → endereço que aceita as credenciais (o site ou o gateway). */
   private readonly bases = new Map<string, Promise<string>>();
@@ -443,8 +443,8 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
 
   private async forget(cfg: JiraConfig, ...keys: string[]) {
     const account = this.accountKey(cfg);
-    const redisKeys = keys.map((key) => `${this.redisPrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`);
-    await this.redis.client.del(...redisKeys);
+    const cacheKeys = keys.map((key) => `${this.cachePrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`);
+    await this.store.del(...cacheKeys);
   }
 
   private toTask(cfg: JiraConfig, issue: JiraIssue, withDescription: boolean): TaskDto {
@@ -485,11 +485,11 @@ export class JiraPlugin implements IntegrationPlugin<JiraConfig> {
   /** Cache de 60 s por conta do Jira (as respostas dependem das permissões dela). */
   private async cached<T>(cfg: JiraConfig, key: string, load: () => Promise<T>): Promise<T> {
     const account = this.accountKey(cfg);
-    const redisKey = `${this.redisPrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
-    const hit = await this.redis.client.get(redisKey);
+    const cacheKey = `${this.cachePrefix}:jira:${account}:${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
+    const hit = await this.store.get(cacheKey);
     if (hit) return JSON.parse(hit) as T;
     const value = await load();
-    await this.redis.client.set(redisKey, JSON.stringify(value), 'EX', CACHE_TTL_S);
+    await this.store.set(cacheKey, JSON.stringify(value), CACHE_TTL_S * 1000);
     return value;
   }
 

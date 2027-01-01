@@ -1,6 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job, Queue } from 'bullmq';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { JobQueues } from '../jobs/job-queues.js';
 import { LlmClient, type ChatMessage } from '../llm/llm-client.js';
 import { LlmConfigService } from '../llm/llm-config.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -49,15 +48,19 @@ Responda só com o resumo, em português, em tópicos curtos, com no máximo ${S
  * as mensagens que saíram da janela, usando o modelo padrão da empresa.
  */
 @Injectable()
-export class ConversationSummaryService {
+export class ConversationSummaryService implements OnModuleInit {
   private readonly logger = new Logger(ConversationSummaryService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly llm: LlmClient,
     private readonly llmConfig: LlmConfigService,
-    @InjectQueue(SUMMARY_QUEUE) private readonly queue: Queue<SummaryJob>,
+    private readonly jobs: JobQueues,
   ) {}
+
+  onModuleInit() {
+    this.jobs.work<SummaryJob>(SUMMARY_QUEUE, 1, (job) => this.summarize(job.data));
+  }
 
   /** O resumo que vai no prompt, se houver. */
   async current(channelId: string, scope: string) {
@@ -70,11 +73,7 @@ export class ConversationSummaryService {
 
   /** Um job por conversa por vez (o id repete enquanto houver um na fila). */
   async schedule(job: SummaryJob) {
-    await this.queue.add('summarize', job, {
-      jobId: `${job.channelId}_${job.scope}`,
-      removeOnComplete: true,
-      removeOnFail: 50,
-    });
+    await this.jobs.add(SUMMARY_QUEUE, `${job.channelId}_${job.scope}`, job);
   }
 
   async summarize(job: SummaryJob) {
@@ -164,15 +163,4 @@ export function clip(text: string, max: number) {
   const cut = text.slice(0, max);
   const line = cut.lastIndexOf('\n');
   return (line > max / 2 ? cut.slice(0, line) : cut).trimEnd();
-}
-
-@Processor(SUMMARY_QUEUE)
-export class ConversationSummaryProcessor extends WorkerHost {
-  constructor(private readonly summaries: ConversationSummaryService) {
-    super();
-  }
-
-  async process(job: Job<SummaryJob>) {
-    await this.summaries.summarize(job.data);
-  }
 }

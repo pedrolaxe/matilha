@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Env } from '../config/env.js';
-import { RedisService } from '../realtime/redis.service.js';
-import { RedisThrottlerStorage } from './redis-throttler.storage.js';
+import { KeyValueStore } from '../store/key-value-store.js';
+import { StoreThrottlerStorage } from './store-throttler.storage.js';
 
 interface TrackedRequest {
   ip?: string;
@@ -19,10 +19,10 @@ interface TrackedRequest {
 @Module({
   imports: [
     ThrottlerModule.forRootAsync({
-      inject: [ConfigService, RedisService],
-      useFactory: (config: ConfigService<Env, true>, redis: RedisService) => ({
+      inject: [ConfigService, KeyValueStore],
+      useFactory: (config: ConfigService<Env, true>, store: KeyValueStore) => ({
         throttlers: [{ ttl: 60_000, limit: config.get('RATE_LIMIT_PER_MINUTE', { infer: true }) }],
-        storage: new RedisThrottlerStorage(redis, config.get('REDIS_PREFIX', { infer: true })),
+        storage: new StoreThrottlerStorage(store, config.get('REDIS_PREFIX', { infer: true })),
         getTracker: (req: TrackedRequest) => (req.user?.id ? `user:${req.user.id}` : `ip:${req.ip ?? 'unknown'}`),
       }),
     }),

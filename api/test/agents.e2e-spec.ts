@@ -9,6 +9,10 @@ import { App } from 'supertest/types.js';
 import { io, type Socket } from 'socket.io-client';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { AgentRunnerProcessor } from './../src/agents/agent-runner.processor.js';
+import { AGENT_QUEUE } from './../src/agents/agent-triggers.service.js';
+import { EVAL_QUEUE, EvalRunnerProcessor } from './../src/agents/evals/evals.service.js';
+import { JobQueues } from './../src/jobs/job-queues.js';
 import { LlmClient, type ChatChunk, type ChatRequest } from './../src/llm/llm-client.js';
 import { LlmConfigService } from './../src/llm/llm-config.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
@@ -347,6 +351,62 @@ describe('Agentes (e2e)', () => {
     const call = llm.calls.findLast((c) => c.messages.at(-1)?.content.includes('e agora?'))!;
     expect(call.messages[0].content).toContain(`Resumo do que foi conversado antes das mensagens abaixo`);
     expect(call.messages[0].content).toContain(summary!.content);
+  });
+
+  it('API que caiu no meio: a resposta e a avaliação são encerradas, sem recomeçar nem travar o agente', async () => {
+    const channelId = await privateChannel();
+    const agentId = ids['po-ia'];
+    const jobs = app.get(JobQueues);
+    const trigger = await as('pedro').post(`/channels/${channelId}/messages`, { content: 'oi, pessoal' }).expect(201);
+    const old = new Date(Date.now() - 2 * 60_000);
+    const calls = llm.calls.length;
+    const stuck = async (status: 'QUEUED' | 'RUNNING', messageStatus: 'STREAMING' | 'DONE', createdAt = old) => {
+      const message = await prisma.message.create({
+        data: { tenantId: ids.tenant, channelId, authorType: 'AGENT', agentId, content: messageStatus === 'DONE' ? 'Pronto.' : '', status: messageStatus, createdAt },
+      });
+      return prisma.agentRun.create({
+        data: { tenantId: ids.tenant, agentId, channelId, triggerMessageId: trigger.body.id, chainId: randomUUID(), model: 'x', status, messageId: message.id, createdAt },
+      });
+    };
+    const state = async (run: { id: string; messageId: string | null }) => {
+      const [r, m] = await Promise.all([
+        prisma.agentRun.findUniqueOrThrow({ where: { id: run.id } }),
+        prisma.message.findUniqueOrThrow({ where: { id: run.messageId! } }),
+      ]);
+      return { run: r.status, message: m.status, text: m.content };
+    };
+    const interrupted = { run: 'ERROR', message: 'ERROR', text: expect.stringContaining('interrompida') };
+    const evalRun = (createdAt: Date) =>
+      prisma.evalRun.create({ data: { tenantId: ids.tenant, agentId, status: 'RUNNING', config: {}, version: 'x', total: 1, createdAt } });
+
+    // A fila entrega de novo o que estava rodando.
+    const redelivered = await stuck('RUNNING', 'STREAMING', new Date());
+    const redeliveredEval = await evalRun(new Date());
+    await jobs.add(AGENT_QUEUE, redelivered.id, { runId: redelivered.id });
+    await jobs.add(EVAL_QUEUE, redeliveredEval.id, { runId: redeliveredEval.id });
+    for (let i = 0; i < 50; i++) {
+      const [a, b] = await Promise.all([state(redelivered), prisma.evalRun.findUniqueOrThrow({ where: { id: redeliveredEval.id } })]);
+      if (a.run === 'ERROR' && b.status === 'ERROR') break;
+      await sleep(50);
+    }
+    expect(await state(redelivered)).toEqual(interrupted);
+
+    // Ao subir: sem trabalho na fila, encerra; recém-criada fica; a que já tinha respondido vale como terminada.
+    const orphan = await stuck('RUNNING', 'STREAMING');
+    const fresh = await stuck('RUNNING', 'STREAMING', new Date());
+    const answered = await stuck('RUNNING', 'DONE');
+    const orphanEval = await evalRun(old);
+    await app.get(AgentRunnerProcessor).onApplicationBootstrap();
+    await app.get(EvalRunnerProcessor).onApplicationBootstrap();
+    expect(await state(orphan)).toEqual(interrupted);
+    expect(await state(fresh)).toMatchObject({ run: 'RUNNING', message: 'STREAMING' });
+    expect(await state(answered)).toEqual({ run: 'DONE', message: 'DONE', text: 'Pronto.' });
+    const evals = await prisma.evalRun.findMany({ where: { id: { in: [redeliveredEval.id, orphanEval.id] } } });
+    expect(evals.map((e) => [e.status, e.error])).toEqual(Array(2).fill(['ERROR', 'Interrompida (a API reiniciou)']));
+    expect(llm.calls).toHaveLength(calls);
+
+    await prisma.evalRun.deleteMany({ where: { id: { in: evals.map((e) => e.id) } } });
+    await prisma.agentRun.deleteMany({ where: { id: fresh.id } });
   });
 
   it('avaliação: resposta vira caso, a rodada repete com a configuração atual e marca o que mudou', async () => {

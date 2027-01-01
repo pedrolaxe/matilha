@@ -1,4 +1,4 @@
-/** Rotinas: dias da semana + horário viram o cron do agendador do BullMQ. */
+/** Rotinas: dias da semana + horário viram o cron do agendador (JobQueues). */
 
 export const ROUTINE_QUEUE = 'agent-routines';
 export const DEFAULT_TIMEZONE = 'America/Sao_Paulo';

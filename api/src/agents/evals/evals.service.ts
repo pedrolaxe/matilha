@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job, Queue } from 'bullmq';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
+import { INTERRUPTED, JobQueues, ORPHAN_AFTER_MS, type Job } from '../../jobs/job-queues.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { LlmClient, type ChatMessage, type ToolCall } from '../../llm/llm-client.js';
 import { LlmConfigService } from '../../llm/llm-config.service.js';
@@ -102,7 +101,7 @@ export class EvalsService {
     private readonly db: TenantPrisma,
     private readonly tenant: TenantContext,
     private readonly llmConfig: LlmConfigService,
-    @InjectQueue(EVAL_QUEUE) private readonly queue: Queue<EvalJob>,
+    private readonly jobs: JobQueues,
   ) {}
 
   async saveCase(messageId: string, name?: string) {
@@ -183,7 +182,7 @@ export class EvalsService {
       data: { tenantId, agentId, config: { ...config, judgeModel: llm.judgeModel } as Prisma.InputJsonValue, version, total, createdById: userId },
       select: runSelect,
     });
-    await this.queue.add('evaluate', { runId: run.id }, { jobId: run.id, removeOnComplete: true, removeOnFail: 50 });
+    await this.jobs.add<EvalJob>(EVAL_QUEUE, run.id, { runId: run.id });
     return run;
   }
 
@@ -273,8 +272,8 @@ export class EvalsService {
 }
 
 /** Roda uma avaliação: repete cada caso com a configuração atual do agente e confere. */
-@Processor(EVAL_QUEUE, { concurrency: 1 })
-export class EvalRunnerProcessor extends WorkerHost {
+@Injectable()
+export class EvalRunnerProcessor implements OnModuleInit, OnApplicationBootstrap {
   private readonly logger = new Logger(EvalRunnerProcessor.name);
 
   constructor(
@@ -282,12 +281,37 @@ export class EvalRunnerProcessor extends WorkerHost {
     private readonly llm: LlmClient,
     private readonly llmConfig: LlmConfigService,
     private readonly tools: AgentToolsService,
-  ) {
-    super();
+    private readonly jobs: JobQueues,
+  ) {}
+
+  onModuleInit() {
+    this.jobs.work<EvalJob>(EVAL_QUEUE, 1, (job) => this.process(job));
+  }
+
+  /** Rodada aberta sem trabalho na fila ficaria para sempre "rodando" e impediria a próxima do agente. */
+  async closeInterrupted() {
+    const open = await this.prisma.evalRun.findMany({
+      where: { status: { in: ['QUEUED', 'RUNNING'] }, createdAt: { lt: new Date(Date.now() - ORPHAN_AFTER_MS) } },
+      select: { id: true },
+    });
+    for (const { id } of open) if (!(await this.jobs.has(EVAL_QUEUE, id))) await this.interrupt(id);
+  }
+
+  onApplicationBootstrap() {
+    return this.closeInterrupted();
+  }
+
+  private async interrupt(id: string) {
+    await this.prisma.evalRun.updateMany({
+      where: { id, status: { in: ['QUEUED', 'RUNNING'] } },
+      data: { status: 'ERROR', error: INTERRUPTED, finishedAt: new Date() },
+    });
   }
 
   async process(job: Job<EvalJob>) {
     const run = await this.prisma.evalRun.findUnique({ where: { id: job.data.runId }, include: { agent: true, tenant: { select: { name: true } } } });
+    // Entregue de novo: a API caiu no meio da rodada.
+    if (run?.status === 'RUNNING') return this.interrupt(run.id);
     if (!run || run.status !== 'QUEUED') return;
     try {
       await this.evaluate(run);

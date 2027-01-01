@@ -116,6 +116,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server.in(tenantRoom(tenantId)).disconnectSockets(true);
   }
 
+  /** Banco trocado por uma importação: todo mundo reconecta (e entra de novo, se preciso). */
+  disconnectAll() {
+    this.server.disconnectSockets(true);
+  }
+
   private async authenticate(socket: Socket): Promise<SocketData & { exp?: number }> {
     const { token, tenant } = (socket.handshake.auth ?? {}) as { token?: string; tenant?: string };
     if (!token || !tenant) throw new Error('Informe token e empresa');

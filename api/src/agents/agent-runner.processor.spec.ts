@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Job } from 'bullmq';
+import type { Job, JobQueues } from '../jobs/job-queues.js';
 import type { ChatChunk, ChatRequest, LlmClient } from '../llm/llm-client.js';
 import type { LlmConfigService } from '../llm/llm-config.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -84,6 +84,7 @@ describe('AgentRunnerProcessor', () => {
       triggers as unknown as AgentTriggersService,
       tools as unknown as AgentToolsService,
       summaries as unknown as ConversationSummaryService,
+      { work: vi.fn() } as unknown as JobQueues,
     );
     const directory: Directory = {
       users: new Map([[USER, { name: 'Ana Souza' }]]),

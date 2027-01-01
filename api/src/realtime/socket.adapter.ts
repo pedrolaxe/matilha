@@ -5,23 +5,21 @@ import { Redis } from 'ioredis';
 import type { ServerOptions } from 'socket.io';
 
 /**
- * Socket.IO com adapter Redis: eventos emitidos numa instância da API
- * chegam aos sockets conectados nas outras.
+ * Socket.IO. Com Redis, eventos emitidos numa instância da API chegam aos
+ * sockets conectados nas outras; sem ele, só há uma instância.
  */
-export class RedisIoAdapter extends IoAdapter {
+export class SocketAdapter extends IoAdapter {
   private adapterConstructor?: ReturnType<typeof createAdapter>;
   private clients: Redis[] = [];
 
   constructor(
     app: INestApplicationContext,
-    private readonly redisUrl: string,
     private readonly corsOrigin: string,
+    redisUrl?: string,
   ) {
     super(app);
-  }
-
-  connect() {
-    const pub = new Redis(this.redisUrl, { maxRetriesPerRequest: 3 });
+    if (!redisUrl) return;
+    const pub = new Redis(redisUrl, { maxRetriesPerRequest: 3 });
     const sub = pub.duplicate();
     this.clients = [pub, sub];
     this.adapterConstructor = createAdapter(pub, sub);

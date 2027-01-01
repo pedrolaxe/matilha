@@ -5,7 +5,8 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().default(4100),
   WEB_ORIGIN: z.string().url().default('http://localhost:3100'),
   DATABASE_URL: z.string().url(),
-  REDIS_URL: z.string().url(),
+  // Vazio = modo local: filas no Postgres, cache e limites na memória, uma instância só da API.
+  REDIS_URL: z.preprocess((v) => v || undefined, z.string().url().optional()),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET precisa de pelo menos 32 caracteres'),
   APP_ENCRYPTION_KEY: z
     .string()
@@ -27,6 +28,8 @@ export const envSchema = z.object({
   // Base fixa da API do Sentry (só o e2e usa, com um Sentry falso). Vazio = sai da região configurada.
   SENTRY_URL: z.string().url().optional(),
   HARNESS_PLANS_DIR: z.string().optional(),
+  // Pasta do que fica fora do banco: Postgres embutido e a cópia feita antes de importar. Vazio = ~/.matilha.
+  MATILHA_HOME: z.string().optional(),
   // Ao subir, alinhar o agendador com as rotinas do banco. O e2e desliga: usa o mesmo banco e não pode agendar as rotinas reais.
   ROUTINES_SYNC_ON_BOOT: z.enum(['true', 'false']).default('true'),
   // Empresas (slugs, separados por vírgula) que podem usar essa pasta. Vazio = nenhuma: a pasta é de uma pessoa.

@@ -1,12 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
+import { JobQueues } from '../../jobs/job-queues.js';
 import { ConfigService } from '@nestjs/config';
-import type { Queue } from 'bullmq';
 import type { Env } from '../../config/env.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { RedisService } from '../../realtime/redis.service.js';
+import { KeyValueStore } from '../../store/key-value-store.js';
 import { TenantContext } from '../../tenancy/tenant-context.js';
 import { TenantPrisma } from '../../tenancy/tenant-prisma.service.js';
 import { AGENT_LIMITS, fitMemories } from '../agent-context.js';
@@ -80,26 +79,30 @@ export class AutomationService implements OnApplicationBootstrap {
     private readonly db: TenantPrisma,
     private readonly prisma: PrismaService,
     private readonly tenant: TenantContext,
-    private readonly redis: RedisService,
+    private readonly store: KeyValueStore,
     private readonly automation: AgentAutomationService,
-    @InjectQueue(ROUTINE_QUEUE) private readonly queue: Queue<RoutineJob>,
+    private readonly jobs: JobQueues,
     private readonly config: ConfigService<Env, true>,
     private readonly tools: AgentToolsService,
   ) {}
 
-  /** O agendador vive no Redis: ao subir, alinha com o banco (rotinas novas, apagadas ou mudadas). */
-  async onApplicationBootstrap() {
+  /** O agendador é uma cópia das rotinas: ao subir (ou ao importar um banco), alinha com o banco (rotinas novas, apagadas ou mudadas). */
+  async alignSchedules() {
     if (this.config.get('ROUTINES_SYNC_ON_BOOT', { infer: true }) === 'false') return;
     try {
       const routines = await this.prisma.agentRoutine.findMany({ where: { enabled: true, agent: { isActive: true } } });
       const keep = new Set(routines.map((r) => r.id));
       for (const r of routines) await this.schedule(r);
-      for (const s of await this.queue.getJobSchedulers()) {
-        if (s.key && !keep.has(s.key)) await this.queue.removeJobScheduler(s.key);
+      for (const s of await this.jobs.schedules(ROUTINE_QUEUE)) {
+        if (!keep.has(s.key)) await this.jobs.unschedule(ROUTINE_QUEUE, s.key);
       }
     } catch (e) {
       this.logger.warn(`não consegui alinhar as rotinas: ${(e as Error).message}`);
     }
+  }
+
+  onApplicationBootstrap() {
+    return this.alignSchedules();
   }
 
   // ---------- Rotinas ----------
@@ -158,7 +161,7 @@ export class AutomationService implements OnApplicationBootstrap {
   async deleteRoutine(id: string) {
     await this.routine(id);
     await this.db.client.agentRoutine.delete({ where: { id } });
-    await this.queue.removeJobScheduler(id);
+    await this.jobs.unschedule(ROUTINE_QUEUE, id);
   }
 
   /** "Rodar agora": mesmo caminho do agendador. */
@@ -168,13 +171,16 @@ export class AutomationService implements OnApplicationBootstrap {
     return this.routine(id);
   }
 
-  /** Chamado pelo worker no horário (e pelo "rodar agora"). */
-  async runRoutine(routineId: string) {
+  /** Chamado pelo agendador no horário: rotina desligada ou apagada não roda, e sai dele. */
+  async runScheduled(routineId: string) {
+    const active = await this.prisma.agentRoutine.count({ where: { id: routineId, enabled: true } });
+    if (active) await this.runRoutine(routineId);
+    else await this.jobs.unschedule(ROUTINE_QUEUE, routineId);
+  }
+
+  private async runRoutine(routineId: string) {
     const r = await this.prisma.agentRoutine.findUnique({ where: { id: routineId } });
-    if (!r) {
-      await this.queue.removeJobScheduler(routineId);
-      return;
-    }
+    if (!r) return;
     try {
       await this.automation.postAndRun({
         tenantId: r.tenantId,
@@ -193,15 +199,11 @@ export class AutomationService implements OnApplicationBootstrap {
 
   private async sync(r: { id: string; enabled: boolean; days: number[]; time: string; timezone: string }) {
     if (r.enabled) await this.schedule(r);
-    else await this.queue.removeJobScheduler(r.id);
+    else await this.jobs.unschedule(ROUTINE_QUEUE, r.id);
   }
 
   private async schedule(r: { id: string; days: number[]; time: string; timezone: string }) {
-    await this.queue.upsertJobScheduler(
-      r.id,
-      { pattern: routineCron(r.days, r.time), tz: r.timezone },
-      { name: 'routine', data: { routineId: r.id }, opts: { removeOnComplete: true, removeOnFail: 50 } },
-    );
+    await this.jobs.schedule<RoutineJob>(ROUTINE_QUEUE, r.id, { pattern: routineCron(r.days, r.time), tz: r.timezone }, { routineId: r.id });
   }
 
   private async routine(id: string) {
@@ -259,7 +261,7 @@ export class AutomationService implements OnApplicationBootstrap {
     const event = parseHook(source, body);
     if (!passesFilter(t.filter, event, body)) return { fired: false, reason: `Não contém "${t.filter}"` };
     if (event.dedupeKey) {
-      const first = await this.redis.client.set(`${this.redisPrefix()}:hook:${t.id}:${event.dedupeKey}`, '1', 'EX', DEDUPE_S, 'NX');
+      const first = await this.store.setIfAbsent(`${this.config.get('REDIS_PREFIX', { infer: true })}:hook:${t.id}:${event.dedupeKey}`, '1', DEDUPE_S * 1000);
       if (!first) return { fired: false, reason: 'Evento repetido' };
     }
     await this.automation.postAndRun({
@@ -274,10 +276,6 @@ export class AutomationService implements OnApplicationBootstrap {
     });
     await this.prisma.agentTrigger.update({ where: { id: t.id }, data: { lastFiredAt: new Date(), fireCount: { increment: 1 } } });
     return { fired: true };
-  }
-
-  private redisPrefix() {
-    return this.queue.opts.prefix ?? 'ac';
   }
 
   private async trigger(id: string) {

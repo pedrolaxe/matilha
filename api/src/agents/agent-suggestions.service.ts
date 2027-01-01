@@ -5,7 +5,7 @@ import type { Env } from '../config/env.js';
 import { IntegrationsService } from '../integrations/integrations.service.js';
 import { LlmClient } from '../llm/llm-client.js';
 import { LlmConfigService } from '../llm/llm-config.service.js';
-import { RedisService } from '../realtime/redis.service.js';
+import { KeyValueStore } from '../store/key-value-store.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 
@@ -65,7 +65,7 @@ export class AgentSuggestionsService {
     private readonly integrations: IntegrationsService,
     private readonly llmConfig: LlmConfigService,
     private readonly llm: LlmClient,
-    private readonly redis: RedisService,
+    private readonly store: KeyValueStore,
     config: ConfigService<Env, true>,
   ) {
     this.prefix = `${config.get('REDIS_PREFIX', { infer: true })}:agent-suggestions`;
@@ -91,7 +91,7 @@ export class AgentSuggestionsService {
       .digest('hex')
       .slice(0, 24)}`;
     if (!refresh) {
-      const hit = await this.redis.client.get(key);
+      const hit = await this.store.get(key);
       if (hit) return JSON.parse(hit) as AgentSuggestions;
     }
 
@@ -142,7 +142,7 @@ export class AgentSuggestionsService {
     const suggestions = parseSuggestions(raw);
     if (suggestions.length < 2) return fallback;
     const result: AgentSuggestions = { suggestions, source: 'model' };
-    await this.redis.client.set(key, JSON.stringify(result), 'EX', CACHE_TTL_S);
+    await this.store.set(key, JSON.stringify(result), CACHE_TTL_S * 1000);
     return result;
   }
 }

@@ -1,7 +1,6 @@
 import { TRACE_RESULT_CHARS, type RunTrace, type TraceInput } from './evals/eval-trace.js';
-import { Logger, type OnApplicationBootstrap } from '@nestjs/common';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
-import type { Job } from 'bullmq';
+import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleInit } from '@nestjs/common';
+import { INTERRUPTED, JobQueues, ORPHAN_AFTER_MS, type Job } from '../jobs/job-queues.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { LlmClient, type ChatChunk, type ChatMessage, type ChatUsage, type ToolCall } from '../llm/llm-client.js';
 import { LlmConfigService } from '../llm/llm-config.service.js';
@@ -26,13 +25,12 @@ export const FINAL_NUDGE =
   'Você já usou todas as consultas que cabem nesta resposta. Responda agora com o que já tem e diga o que ficou faltando, sem chamar mais ferramentas.';
 /** Entre o texto de uma rodada e o da seguinte. */
 export const SEPARATOR = '\n\n';
-/** Mensagem em STREAMING mais velha que isso ao subir a API ficou órfã de uma execução que caiu. */
-const ORPHAN_AFTER_MS = 5 * 60 * 1000;
-
+/** Execução que ainda não terminou. */
+const OPEN = { status: { in: ['QUEUED', 'RUNNING'] } } satisfies Prisma.AgentRunWhereInput;
 
 /** Executa uma resposta de agente: contexto → OpenRouter em streaming → mensagem no canal. */
-@Processor(AGENT_QUEUE, { concurrency: 4 })
-export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBootstrap {
+@Injectable()
+export class AgentRunnerProcessor implements OnModuleInit, OnApplicationBootstrap {
   private readonly logger = new Logger(AgentRunnerProcessor.name);
 
   constructor(
@@ -43,19 +41,37 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
     private readonly triggers: AgentTriggersService,
     private readonly tools: AgentToolsService,
     private readonly summaries: ConversationSummaryService,
-  ) {
-    super();
+    private readonly jobs: JobQueues,
+  ) {}
+
+  onModuleInit() {
+    this.jobs.work<AgentJob>(AGENT_QUEUE, 4, (job) => this.process(job));
   }
 
-  async onApplicationBootstrap() {
-    const before = new Date(Date.now() - ORPHAN_AFTER_MS);
+  /**
+   * Ao subir (ou ao importar um banco), encerra o que ficou aberto e não tem mais trabalho na fila. O que ainda tem
+   * não é tocado: ou está rodando em outra instância, ou a fila entrega de novo (ver `process`).
+   */
+  async closeInterrupted() {
+    const old = { createdAt: { lt: new Date(Date.now() - ORPHAN_AFTER_MS) } };
+    const open = await this.prisma.agentRun.findMany({ where: { ...OPEN, ...old }, select: { id: true, messageId: true } });
+    for (const run of open) if (!(await this.jobs.has(AGENT_QUEUE, run.id))) await this.interrupt(run);
+    // Mensagem sem execução aberta que a represente (a API caiu antes de ligar uma à outra).
     await this.prisma.message.updateMany({
-      where: { status: 'STREAMING', createdAt: { lt: before } },
+      where: { status: 'STREAMING', ...old, id: { notIn: open.flatMap((r) => r.messageId ?? []) } },
       data: { status: 'ERROR' },
     });
+  }
+
+  onApplicationBootstrap() {
+    return this.closeInterrupted();
+  }
+
+  private async interrupt(run: { id: string; messageId: string | null }) {
+    const answered = run.messageId ? await this.messages.interrupt(run.messageId) : false;
     await this.prisma.agentRun.updateMany({
-      where: { status: { in: ['QUEUED', 'RUNNING'] }, createdAt: { lt: before } },
-      data: { status: 'ERROR', error: 'Interrompida (a API reiniciou)', finishedAt: new Date() },
+      where: { id: run.id, ...OPEN },
+      data: { finishedAt: new Date(), ...(answered ? { status: 'DONE' } : { status: 'ERROR', error: INTERRUPTED }) },
     });
   }
 
@@ -67,6 +83,8 @@ export class AgentRunnerProcessor extends WorkerHost implements OnApplicationBoo
         tenant: { select: { name: true, status: true } },
       },
     });
+    // Já rodando e entregue de novo: a API caiu no meio. Não recomeça, para não repetir custo nem ações.
+    if (run?.status === 'RUNNING') return this.interrupt(run);
     if (!run || run.status !== 'QUEUED') return;
 
     const finishRun = (data: Prisma.AgentRunUpdateInput) =>

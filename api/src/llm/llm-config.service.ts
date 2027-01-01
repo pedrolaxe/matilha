@@ -4,7 +4,7 @@ import { SecretBox } from '../common/secret-box.js';
 import type { Env } from '../config/env.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RedisService } from '../realtime/redis.service.js';
+import { KeyValueStore } from '../store/key-value-store.js';
 import { LlmClient, type ModelInfo } from './llm-client.js';
 
 const MODELS_TTL_S = 60 * 60;
@@ -45,7 +45,7 @@ export class LlmConfigService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly box: SecretBox,
-    private readonly redis: RedisService,
+    private readonly store: KeyValueStore,
     private readonly llm: LlmClient,
     private readonly config: ConfigService<Env, true>,
   ) {
@@ -151,13 +151,13 @@ export class LlmConfigService {
     return Number(runs._sum.costUsd ?? 0) + Number(evals._sum.costUsd ?? 0);
   }
 
-  /** Modelos do OpenRouter, com cache de 1 h no Redis. */
+  /** Modelos do OpenRouter, com cache de 1 h. */
   async models(): Promise<ModelInfo[]> {
-    const cached = await this.redis.client.get(this.modelsKey);
+    const cached = await this.store.get(this.modelsKey);
     if (cached) return JSON.parse(cached) as ModelInfo[];
     try {
       const models = await this.llm.listModels();
-      await this.redis.client.set(this.modelsKey, JSON.stringify(models), 'EX', MODELS_TTL_S);
+      await this.store.set(this.modelsKey, JSON.stringify(models), MODELS_TTL_S * 1000);
       return models;
     } catch (e) {
       this.logger.warn(`lista de modelos indisponível: ${(e as Error).message}`);

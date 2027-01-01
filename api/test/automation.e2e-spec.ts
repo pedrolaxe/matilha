@@ -1,9 +1,8 @@
 import 'dotenv/config';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { getQueueToken } from '@nestjs/bullmq';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import type { Queue } from 'bullmq';
+import { JobQueues } from './../src/jobs/job-queues.js';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
@@ -33,7 +32,7 @@ describe('Agentes proativos (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let http: ReturnType<typeof request>;
-  let queue: Queue;
+  let jobs: JobQueues;
   const llm = new FakeLlm();
   const tokens: Record<string, string> = {};
   const ids: Record<string, string> = {};
@@ -67,7 +66,7 @@ describe('Agentes proativos (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     http = request(app.getHttpServer());
-    queue = app.get(getQueueToken(ROUTINE_QUEUE));
+    jobs = app.get(JobQueues);
     for (const [who, email] of Object.entries({ pedro: process.env.SEED_ADMIN_EMAIL!, ana: 'ana.po@agent-central.local' })) {
       tokens[who] = (await http.post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body.accessToken;
     }
@@ -96,7 +95,7 @@ describe('Agentes proativos (e2e)', () => {
     const created = await as('pedro').post(`/agents/${ids.po}/routines`, body).expect(201);
     expect(created.body).toMatchObject({ name: 'Resumo diário', schedule: 'seg a sex às 09:00', enabled: true, lastRunAt: null });
     const id = created.body.id as string;
-    const scheduler = (await queue.getJobSchedulers()).find((s) => s.key === id);
+    const scheduler = (await jobs.schedules(ROUTINE_QUEUE)).find((s) => s.key === id);
     expect(scheduler).toMatchObject({ pattern: '0 9 * * 1,2,3,4,5', tz: 'America/Sao_Paulo' });
 
     const before = new Date();
@@ -131,7 +130,7 @@ describe('Agentes proativos (e2e)', () => {
     }
 
     await as('pedro').patch(`/routines/${id}`, { enabled: false }).expect(200);
-    expect((await queue.getJobSchedulers()).some((s) => s.key === id)).toBe(false);
+    expect((await jobs.schedules(ROUTINE_QUEUE)).some((s) => s.key === id)).toBe(false);
     // O canal é privado e a Ana não está nele: ela não vê a rotina, e o Pedro não aponta rotina para canal privado alheio.
     expect((await as('pedro').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(1);
     expect((await as('ana').get(`/agents/${ids.po}/routines`).expect(200)).body).toHaveLength(0);

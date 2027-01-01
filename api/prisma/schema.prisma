@@ -657,3 +657,31 @@ enum EvalRunStatus {
   DONE
   ERROR
 }
+
+// ───────────── Filas do modo local (sem Redis) ─────────────
+
+/// Trabalho esperando ou rodando; sai da tabela quando termina. Só a fila (PgJobQueues) lê: sem acesso para ac_tenant.
+model Job {
+  id          BigInt    @id @default(autoincrement())
+  queue       String
+  key         String
+  data        Json
+  attempts    Int       @default(0)
+  /// Até quando é de quem pegou; vencido, foi abandonado e volta para a fila.
+  lockedUntil DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([queue, key])
+}
+
+/// Horários que viram trabalho (rotinas dos agentes).
+model JobSchedule {
+  queue   String
+  key     String
+  pattern String
+  tz      String
+  data    Json
+  nextAt  DateTime @db.Timestamptz(3)
+
+  @@id([queue, key])
+}

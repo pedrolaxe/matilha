@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { InjectQueue } from '@nestjs/bullmq';
-import type { Queue } from 'bullmq';
+import { JobQueues } from '../jobs/job-queues.js';
 import { MessageHooks, type MessageCreatedEvent } from '../messages/message-hooks.js';
 import type { MessageDto } from '../messages/message.mapper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RedisService } from '../realtime/redis.service.js';
+import { KeyValueStore } from '../store/key-value-store.js';
 import { AGENT_LIMITS } from './agent-context.js';
 import { AgentMessagesService } from './agent-messages.service.js';
 import { agentIdFromDmKey } from './agents.service.js';
@@ -43,9 +42,9 @@ export class AgentTriggersService implements OnModuleInit {
 
   constructor(
     private readonly hooks: MessageHooks,
-    @InjectQueue(AGENT_QUEUE) private readonly queue: Queue<AgentJob>,
+    private readonly jobs: JobQueues,
     private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
+    private readonly store: KeyValueStore,
     private readonly messages: AgentMessagesService,
   ) {}
 
@@ -101,13 +100,13 @@ export class AgentTriggersService implements OnModuleInit {
     await this.enqueue({ ...t, message: { id: t.message.id, parentId: null }, chainId: randomUUID(), depth: 0, triggeredById: null });
   }
 
-  async isCancelled(chainId: string) {
-    return (await this.redis.client.exists(cancelKey(chainId))) === 1;
+  isCancelled(chainId: string) {
+    return this.store.has(cancelKey(chainId));
   }
 
   /** "Parar": cancela a cadeia inteira (a execução em curso e as que estão na fila). */
   async cancelChain(chainId: string) {
-    await this.redis.client.set(cancelKey(chainId), '1', 'EX', 60 * 60);
+    await this.store.set(cancelKey(chainId), '1', 60 * 60 * 1000);
     await this.prisma.agentRun.updateMany({
       where: { chainId, status: 'QUEUED' },
       data: { status: 'CANCELLED', error: 'Parado por uma pessoa', finishedAt: new Date() },
@@ -137,7 +136,7 @@ export class AgentTriggersService implements OnModuleInit {
     if (recent >= AGENT_LIMITS.runsPerChannel) {
       this.logger.warn(`limite de execuções no canal ${t.channel.id}`);
       // Avisa uma vez por janela, não a cada mensagem.
-      const first = await this.redis.client.set(rateNoticeKey(t.channel.id), '1', 'PX', AGENT_LIMITS.windowMs, 'NX');
+      const first = await this.store.setIfAbsent(rateNoticeKey(t.channel.id), '1', AGENT_LIMITS.windowMs);
       if (first) {
         await this.messages.notice(
           { tenantId: t.tenantId, channelId: t.channel.id, channelKind: t.channel.kind, agentId: agent.id, parentId: t.message.parentId },
@@ -161,6 +160,6 @@ export class AgentTriggersService implements OnModuleInit {
       },
       select: { id: true },
     });
-    await this.queue.add('run', { runId: run.id }, { jobId: run.id, removeOnComplete: true, removeOnFail: 100 });
+    await this.jobs.add<AgentJob>(AGENT_QUEUE, run.id, { runId: run.id });
   }
 }

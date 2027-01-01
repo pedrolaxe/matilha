@@ -106,6 +106,21 @@ export class AgentMessagesService {
     }
   }
 
+  /** A API caiu no meio da resposta: troca o "pensando…" por um aviso. Diz se a mensagem já tinha terminado. */
+  async interrupt(messageId: string) {
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, tenantId: true, channelId: true, status: true, channel: { select: { kind: true } } },
+    });
+    if (message?.status !== 'STREAMING') return message?.status === 'DONE';
+    await this.finish(
+      { tenantId: message.tenantId, id: message.id, channelId: message.channelId, channelKind: message.channel.kind },
+      'Esta resposta foi interrompida porque o sistema foi fechado ou reiniciado. Peça de novo.',
+      'ERROR',
+    );
+    return false;
+  }
+
   /** Aviso do agente sem chamar o modelo (sem chave, orçamento, limite de taxa). */
   async notice(p: { tenantId: string; channelId: string; channelKind: string; agentId: string; parentId: string | null }, text: string) {
     const message = await this.start(p);

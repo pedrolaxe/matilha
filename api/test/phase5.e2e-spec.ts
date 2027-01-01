@@ -3,12 +3,11 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { Redis } from 'ioredis';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
-import { RedisThrottlerStorage } from './../src/rate-limit/redis-throttler.storage.js';
-import type { RedisService } from './../src/realtime/redis.service.js';
+import { StoreThrottlerStorage } from './../src/rate-limit/store-throttler.storage.js';
+import { KeyValueStore } from './../src/store/key-value-store.js';
 
 // Fase 5: busca, notificações, RLS e rate limit. Usa o seed (Studio 1001) e apaga o que criou.
 const TENANT = 'studio-1001';
@@ -236,8 +235,8 @@ describe('Fase 5 (e2e)', () => {
 
   describe('rate limit', () => {
     it('bloqueia depois do limite e libera quando a janela passa', async () => {
-      const client = new Redis(process.env.REDIS_URL!);
-      const storage = new RedisThrottlerStorage({ client } as unknown as RedisService, 'ac-e2e');
+      const store = app.get(KeyValueStore);
+      const storage = new StoreThrottlerStorage(store, 'ac-e2e');
       const key = `teste-${MARK}`;
       try {
         const hits = [];
@@ -248,9 +247,7 @@ describe('Fase 5 (e2e)', () => {
         await new Promise((r) => setTimeout(r, 1100));
         expect((await storage.increment(key, 1000, 3, 300, 'default')).isBlocked).toBe(false);
       } finally {
-        const keys = await client.keys(`ac-e2e:throttle:default:${key}*`);
-        if (keys.length) await client.del(...keys);
-        client.disconnect();
+        await store.clear(`ac-e2e:throttle:default:${key}`);
       }
     });
 
@@ -258,10 +255,7 @@ describe('Fase 5 (e2e)', () => {
       const previous = process.env.AUTH_RATE_LIMIT_PER_MINUTE;
       process.env.AUTH_RATE_LIMIT_PER_MINUTE = '2';
       // Os logins do beforeAll contam no mesmo IP: começa do zero.
-      const reset = new Redis(process.env.REDIS_URL!);
-      const old = await reset.keys('ac-e2e:throttle:*');
-      if (old.length) await reset.del(...old);
-      reset.disconnect();
+      await app.get(KeyValueStore).clear('ac-e2e:throttle:');
       try {
         const attempt = () => http.post('/api/auth/login').send({ email: 'ninguem@x.local', password: 'x' });
         const statuses = [];
@@ -270,10 +264,7 @@ describe('Fase 5 (e2e)', () => {
         expect(statuses[2]).toBe(429);
       } finally {
         process.env.AUTH_RATE_LIMIT_PER_MINUTE = previous;
-        const client = new Redis(process.env.REDIS_URL!);
-        const keys = await client.keys('ac-e2e:throttle:*');
-        if (keys.length) await client.del(...keys);
-        client.disconnect();
+        await app.get(KeyValueStore).clear('ac-e2e:throttle:');
       }
     });
   });

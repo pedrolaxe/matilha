@@ -4,14 +4,14 @@
   "license": "MIT",
   "packageManager": "pnpm@10.34.6",
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,magenta \"pnpm --filter api start:dev\" \"pnpm --filter web dev\"",
+    "dev": "node scripts/dev.mjs",
     "dev:api": "pnpm --filter api start:dev",
     "dev:web": "pnpm --filter web dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
-    "db:up": "docker compose up -d",
-    "db:down": "docker compose down",
+    "db:up": "node scripts/db.mjs up",
+    "db:down": "node scripts/db.mjs down",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
     "db:backup": "node scripts/backup.mjs",
@@ -20,5 +20,8 @@
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/windows-x64": "17.12.0-beta.19"
   }
 }

@@ -45,6 +45,7 @@ export function refreshAccessToken(): Promise<string | null> {
 
 export interface ApiOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  /** Blob vai como arquivo (octet-stream); o resto, como JSON. */
   body?: unknown;
   /** Slug da empresa: vira o header x-tenant. */
   tenant?: string;
@@ -52,14 +53,15 @@ export interface ApiOptions {
 
 async function send(path: string, { method = "GET", body, tenant }: ApiOptions) {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers["content-type"] = "application/json";
+  const file = body instanceof Blob;
+  if (body !== undefined) headers["content-type"] = file ? "application/octet-stream" : "application/json";
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (tenant) headers["x-tenant"] = tenant;
   return fetch(`${API_URL}${path}`, {
     method,
     headers,
     credentials: "include",
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: file ? body : body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
@@ -70,11 +72,21 @@ function errorMessage(body: unknown, status: number) {
   return `Erro ${status}`;
 }
 
+async function request(path: string, options: ApiOptions) {
+  const res = await send(path, options);
+  if (res.status === 401 && !path.startsWith("/auth/login") && (await refreshAccessToken())) return send(path, options);
+  return res;
+}
+
+/** Baixa um arquivo da API. */
+export async function apiFile(path: string): Promise<Blob> {
+  const res = await request(path, {});
+  if (!res.ok) throw new ApiError(res.status, errorMessage(await res.json().catch(() => null), res.status));
+  return res.blob();
+}
+
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
-  let res = await send(path, options);
-  if (res.status === 401 && !path.startsWith("/auth/login")) {
-    if (await refreshAccessToken()) res = await send(path, options);
-  }
+  const res = await request(path, options);
   if (res.status === 204) return undefined as T;
   const body = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
   if (!res.ok) throw new ApiError(res.status, errorMessage(body, res.status), body);

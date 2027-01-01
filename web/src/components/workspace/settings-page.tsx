@@ -11,17 +11,19 @@ const TABS = [
   { path: "usuarios", label: "Usuários" },
   { path: "openrouter", label: "OpenRouter" },
   { path: "contexto", label: "Contexto da empresa" },
+  // Todas as empresas de uma vez: só o super admin.
+  { path: "banco", label: "Banco de dados", superAdmin: true },
 ];
 
 /** Moldura das páginas de Configurações: título e abas (cada aba é uma rota). */
 export function SettingsPage({ actions, children }: { actions?: React.ReactNode; children: React.ReactNode }) {
-  const { slug } = useWorkspace();
+  const { slug, me } = useWorkspace();
   const pathname = usePathname();
   return (
     <>
       <PageHeader title="Configurações" icon={<SettingsIcon />} actions={actions} />
       <nav aria-label="Configurações" className="flex shrink-0 gap-5 overflow-x-auto border-b px-4 md:px-6">
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => me.user.isSuperAdmin || !tab.superAdmin).map((tab) => {
           const href = `/${slug}/configuracoes/${tab.path}`;
           const active = pathname === href;
           return (

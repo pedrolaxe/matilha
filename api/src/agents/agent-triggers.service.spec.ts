@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageHooks } from '../messages/message-hooks.js';
 import type { MessageDto } from '../messages/message.mapper.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import type { RedisService } from '../realtime/redis.service.js';
+import { MemoryStore } from '../store/memory.store.js';
 import { AGENT_LIMITS } from './agent-context.js';
 import type { AgentMessagesService } from './agent-messages.service.js';
 import { AgentTriggersService } from './agent-triggers.service.js';
@@ -23,7 +23,7 @@ describe('AgentTriggersService', () => {
     agent: { findFirst: ReturnType<typeof vi.fn> };
     agentRun: { count: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
   };
-  let redis: { client: { exists: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> } };
+  let store: MemoryStore;
   let messages: { notice: ReturnType<typeof vi.fn> };
   let triggers: AgentTriggersService;
 
@@ -38,13 +38,13 @@ describe('AgentTriggersService', () => {
         updateMany: vi.fn(),
       },
     };
-    redis = { client: { exists: vi.fn().mockResolvedValue(0), set: vi.fn().mockResolvedValue('OK') } };
+    store = new MemoryStore();
     messages = { notice: vi.fn() };
     triggers = new AgentTriggersService(
       { onCreated: vi.fn() } as unknown as MessageHooks,
       queue as never,
       prisma as unknown as PrismaService,
-      redis as unknown as RedisService,
+      store,
       messages as unknown as AgentMessagesService,
     );
   });
@@ -110,7 +110,7 @@ describe('AgentTriggersService', () => {
   });
 
   it('cadeia parada pelo botão não enfileira mais nada', async () => {
-    redis.client.exists.mockResolvedValue(1);
+    await triggers.cancelChain('chain');
     await triggers.fromAgent(
       { tenantId: TENANT, agentId: A, chainId: 'chain', depth: 0, triggeredById: 'u1' },
       CHANNEL,
@@ -119,9 +119,10 @@ describe('AgentTriggersService', () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
-  it('cancelChain marca a chave no Redis e cancela o que está na fila', async () => {
+  it('cancelChain marca a cadeia por uma hora e cancela o que está na fila', async () => {
     await triggers.cancelChain('chain');
-    expect(redis.client.set).toHaveBeenCalledWith('agent:cancel:chain', '1', 'EX', 3600);
+    expect(await triggers.isCancelled('chain')).toBe(true);
+    expect(await store.ttl('agent:cancel:chain')).toBeGreaterThan(59 * 60_000);
     expect(prisma.agentRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { chainId: 'chain', status: 'QUEUED' } }),
     );
@@ -129,7 +130,6 @@ describe('AgentTriggersService', () => {
 
   it('limite por canal: não executa e avisa uma vez por janela', async () => {
     prisma.agentRun.count.mockResolvedValue(AGENT_LIMITS.runsPerChannel);
-    redis.client.set.mockResolvedValueOnce('OK').mockResolvedValueOnce(null);
     const trigger = () =>
       triggers.fromUser({
         tenantId: TENANT,
