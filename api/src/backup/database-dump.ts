@@ -14,9 +14,12 @@ const END = '#fim';
 const BATCH_ROWS = 200;
 const BATCH_CHARS = 4 * 1024 * 1024;
 const MIGRATIONS_TABLE = '_prisma_migrations';
-/** Estado das filas, não dado: as rotinas voltam ao agendador sozinhas. */
-const NEVER = [MIGRATIONS_TABLE, 'Job', 'JobSchedule'];
-export const SESSION_TABLES = ['RefreshToken'];
+/** Sessões abertas não saem nem entram: um backup não pode reviver uma sessão já encerrada. */
+const SESSIONS = 'RefreshToken';
+/** As filas são estado, não dado: as rotinas voltam ao agendador sozinhas. */
+const NEVER = [MIGRATIONS_TABLE, 'Job', 'JobSchedule', SESSIONS];
+/** Tetos do conteúdo descompactado: um arquivo pequeno pode virar um enorme. */
+export const LIMITS = { totalChars: 8 * 1024 ** 3, lineChars: 64 * 1024 ** 2 };
 /** Vale de src/ e de dist/. */
 export const MIGRATIONS_DIR = join(import.meta.dirname, '../../prisma/migrations');
 
@@ -104,7 +107,7 @@ function knownMigrations(dir: string) {
 }
 
 /** Grava o banco num arquivo. Tudo sai da mesma fotografia, mesmo com o sistema em uso. */
-export async function exportDatabase(url: string, file: string, options: { keyId?: string | null; skip?: string[] } = {}): Promise<DumpHeader> {
+export async function exportDatabase(url: string, file: string, options: { keyId?: string | null } = {}): Promise<DumpHeader> {
   return withClient(url, async (db) => {
     await db.query('begin isolation level repeatable read read only');
     const header: DumpHeader = {
@@ -115,9 +118,8 @@ export async function exportDatabase(url: string, file: string, options: { keyId
       migrations: await appliedMigrations(db),
       tables: {},
     };
-    const skip = new Set([...NEVER, ...(options.skip ?? [])]);
     for (const [table, columns] of await schemaOf(db)) {
-      if (skip.has(table)) continue;
+      if (NEVER.includes(table)) continue;
       const names = [...columns.keys()];
       header.tables[table] = { columns: names, ...(await summarize(db, table, names)) };
     }
@@ -154,13 +156,17 @@ async function* linesOf(file: string) {
   source.on('error', (e) => gunzip.destroy(e));
   source.pipe(gunzip).setEncoding('utf8');
   let rest = '';
+  let total = 0;
   try {
-    for await (const chunk of gunzip) {
-      const parts = (rest + (chunk as string)).split('\n');
+    for await (const chunk of gunzip as AsyncIterable<string>) {
+      total += chunk.length;
+      if (total > LIMITS.totalChars || rest.length + chunk.length > LIMITS.lineChars) throw new DumpError('O conteúdo do arquivo é grande demais.');
+      const parts = (rest + chunk).split('\n');
       rest = parts.pop()!;
       yield* parts;
     }
-  } catch {
+  } catch (e) {
+    if (e instanceof DumpError) throw e;
     throw new DumpError('O arquivo está corrompido ou não é um backup da Matilha.');
   } finally {
     source.destroy();
@@ -281,6 +287,8 @@ export async function createFromFile(serverUrl: string, database: string, file: 
     // Primeiro a versão do arquivo, depois os dados, depois o que veio de lá para cá.
     await migrate(url, known.filter((m) => inFile.has(m)), migrationsDir);
     await replaceData(url, file);
+    // Arquivo de antes desta regra, ou montado à mão, pode trazer sessões.
+    await withClient(url, (db) => db.query(`truncate ${quote(SESSIONS)}`));
     await migrate(url, known.filter((m) => !inFile.has(m)), migrationsDir);
     return header;
   } catch (e) {

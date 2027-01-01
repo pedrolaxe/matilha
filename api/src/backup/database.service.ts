@@ -12,7 +12,7 @@ import { AutomationService } from '../agents/automation/automation.service.js';
 import { EvalRunnerProcessor } from '../agents/evals/evals.service.js';
 import type { Env } from '../config/env.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
-import { createFromFile, dropDatabase, DumpError, exportDatabase, keyIdOf, replaceData, SESSION_TABLES, withClient, withDatabase } from './database-dump.js';
+import { createFromFile, dropDatabase, DumpError, exportDatabase, keyIdOf, replaceData, withClient, withDatabase } from './database-dump.js';
 
 const MAX_BYTES = 1024 ** 3;
 const KEEP_SAFETY = 10;
@@ -62,13 +62,13 @@ export class DatabaseService implements OnModuleDestroy {
     await this.discard().catch(() => undefined);
   }
 
-  /** Sem as sessões abertas: quem tiver o arquivo não entra como ninguém. */
+  /** O arquivo não leva as sessões abertas: quem o tiver não entra como ninguém. */
   async export(): Promise<Readable> {
     const dir = await mkdtemp(join(tmpdir(), 'matilha-'));
     const clean = () => rm(dir, { recursive: true, force: true }).catch(() => undefined);
     try {
       const file = join(dir, 'banco.ndjson.gz');
-      await exportDatabase(this.url, file, { keyId: this.keyId, skip: SESSION_TABLES });
+      await exportDatabase(this.url, file, { keyId: this.keyId });
       const stream = createReadStream(file);
       stream.once('close', () => void clean());
       return stream;

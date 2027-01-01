@@ -9,7 +9,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
-import { appliedMigrations, createFromFile, dropDatabase, withClient, withDatabase, type DumpHeader } from './../src/backup/database-dump.js';
+import { appliedMigrations, createFromFile, dropDatabase, LIMITS, withClient, withDatabase, type DumpHeader } from './../src/backup/database-dump.js';
 import { Prisma } from './../src/generated/prisma/client.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
@@ -144,6 +144,44 @@ describe('Banco de dados: exportar e importar (e2e)', { timeout: 30_000 }, () =>
     await refused(edit(file, ([head, ...l]) => [head, ...l.map((x) => (x.startsWith('User\t') ? x.replace('false', 'true') : x))]), /não conferem/);
     await api().post('/api/admin/database/import').set(auth('pedro')).send({ a: 1 }).expect(415);
     expect(await snapshot()).toEqual(before);
+    expect(await sideDatabases()).toBe(0);
+  });
+
+  it('sessão dentro do arquivo não entra, e conteúdo grande demais é recusado', async () => {
+    await api().post('/api/auth/login').send({ email: process.env.SEED_ADMIN_EMAIL!, password: PASSWORD }).expect(200);
+    const [session] = await withClient(url, async (db) =>
+      (await db.query<{ cols: string[]; row: string; hash: string }>(`
+        select array(select attname::text from pg_attribute where attrelid = '"RefreshToken"'::regclass and attnum > 0 and not attisdropped order by attnum) as cols,
+               (select json_agg(v.value order by v.ordinality)::text from json_each_text(row_to_json(t)) with ordinality v) as row,
+               md5(md5(t::text)) as hash
+        from "RefreshToken" t limit 1`)).rows);
+    expect(session).toBeDefined();
+    const file = await download();
+    const withSession = edit(file, ([head, ...l]) => {
+      const header = JSON.parse(head) as DumpHeader;
+      header.tables.RefreshToken = { columns: session.cols, rows: 1, hash: session.hash };
+      return [JSON.stringify(header), `RefreshToken\t${session.row}`, ...l];
+    });
+    const path = join(home, 'sessao.ndjson.gz');
+    writeFileSync(path, withSession);
+    const side = `${new URL(url).pathname.slice(1)}_sessao`;
+    await dropDatabase(url, side);
+    await createFromFile(url, side, path);
+    const { rows } = await withClient(withDatabase(url, side), (db) => db.query('select count(*)::int as n from "RefreshToken"'));
+    await dropDatabase(url, side);
+    expect(rows).toEqual([{ n: 0 }]);
+
+    const { lineChars, totalChars } = LIMITS;
+    try {
+      LIMITS.lineChars = 1000;
+      expect((await send(gzipSync('a'.repeat(5000))).expect(400)).body.message).toMatch(/grande demais/);
+      LIMITS.lineChars = lineChars;
+      LIMITS.totalChars = 1000;
+      expect((await send(gzipSync('a\n'.repeat(5000))).expect(400)).body.message).toMatch(/grande demais|não é um backup/);
+      expect((await send(file).expect(400)).body.message).toMatch(/grande demais/);
+    } finally {
+      Object.assign(LIMITS, { lineChars, totalChars });
+    }
     expect(await sideDatabases()).toBe(0);
   });
 
