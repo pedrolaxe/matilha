@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { HashIcon, LockIcon, MessageSquareTextIcon } from "lucide-react";
+import { MessageSquareTextIcon, SearchIcon } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -13,8 +13,8 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { AgentAvatar, UserAvatar } from "@/components/avatars";
 import { fromMentionTokens } from "@/components/chat/mention-text";
 import type { SearchMessageHit, SearchResults } from "@/lib/types";
 import { useMessageLinks } from "./message-link";
@@ -25,10 +25,17 @@ const HIT_SPLIT = /(\u0002[^\u0003]*\u0003)/;
 
 const SearchContext = createContext<() => void>(() => {});
 
-/** Abre a busca (botão da sidebar). */
-export const useOpenSearch = () => useContext(SearchContext);
+/** Lupa do cabeçalho das páginas. */
+export function SearchButton() {
+  const open = useContext(SearchContext);
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label="Buscar mensagens" title="Buscar mensagens (Ctrl+K)" onClick={open}>
+      <SearchIcon />
+    </Button>
+  );
+}
 
-/** Busca ⌘K / Ctrl+K: mensagens, canais, pessoas e agentes da empresa. */
+/** Busca ⌘K / Ctrl+K nas mensagens que a pessoa pode ler. */
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
 
@@ -85,22 +92,22 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
   const refOf = (hit: SearchMessageHit) => ({ ...hit, messageId: hit.id });
 
   const data = q ? results.data : undefined;
-  const empty = data && !data.messages.length && !data.channels.length && !data.people.length && !data.agents.length;
+  const empty = data && !data.messages.length;
 
   return (
     <CommandDialog
       open
       onOpenChange={(next) => !next && onClose()}
-      title="Buscar"
-      description="Mensagens, canais, pessoas e agentes"
+      title="Buscar mensagens"
+      description="Procura nos canais e nas conversas com os agentes"
       className="sm:max-w-2xl"
     >
       <Command shouldFilter={false}>
-        <CommandInput placeholder="Buscar mensagens, canais, pessoas e agentes…" value={text} onValueChange={setText} />
+        <CommandInput placeholder="Buscar mensagens…" value={text} onValueChange={setText} />
         <CommandList className="max-h-[60vh]">
           {!q && (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              Digite para buscar. Ctrl+K (⌘K no Mac) abre de qualquer tela.
+              Procura nos canais e nas suas conversas com os agentes. Ctrl+K (⌘K no Mac) abre de qualquer tela.
             </p>
           )}
           {q && !data && results.isFetching && (
@@ -110,45 +117,8 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
           )}
           {results.isError && <p className="py-6 text-center text-sm text-destructive">{results.error.message}</p>}
           {empty && <CommandEmpty>Nada encontrado para “{q}”.</CommandEmpty>}
-          {!!data?.channels.length && (
-            <CommandGroup heading="Canais">
-              {data.channels.map((c) => (
-                <CommandItem key={c.id} value={`channel:${c.id}`} onSelect={() => go(`/${slug}/c/${c.name}`)}>
-                  {c.kind === "PRIVATE" ? <LockIcon /> : <HashIcon />}
-                  <span>{c.name}</span>
-                  {c.topic && <span className="truncate text-muted-foreground">{c.topic}</span>}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          {!!data?.people.length && (
-            <CommandGroup heading="Pessoas">
-              {data.people.map((p) => (
-                <CommandItem
-                  key={p.id}
-                  value={`user:${p.id}`}
-                  onSelect={() => go(`/${slug}/equipe`)}
-                >
-                  <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size="sm" />
-                  <span>{p.name}</span>
-                  {p.title && <span className="truncate text-muted-foreground">{p.title}</span>}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          {!!data?.agents.length && (
-            <CommandGroup heading="Agentes">
-              {data.agents.map((a) => (
-                <CommandItem key={a.id} value={`agent:${a.id}`} onSelect={() => go(`/${slug}/agentes/${a.slug}`)}>
-                  <AgentAvatar color={a.color} size="sm" />
-                  <span>{a.name}</span>
-                  {a.description && <span className="truncate text-muted-foreground">{a.description}</span>}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
           {!!data?.messages.length && (
-            <CommandGroup heading="Mensagens">
+            <CommandGroup>
               {data.messages.map((hit) => {
                 const href = links.href(refOf(hit));
                 return (

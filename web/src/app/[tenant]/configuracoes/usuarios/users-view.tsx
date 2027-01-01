@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MailPlusIcon, TrashIcon, UsersIcon, XIcon } from "lucide-react";
+import { MailPlusIcon, TrashIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -34,24 +34,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { UserAvatar } from "@/components/avatars";
 import { CopyLink } from "@/components/copy-link";
 import { RoleSelect } from "@/components/role-select";
-import { PageBody, PageHeader } from "@/components/workspace/page-header";
+import { SettingsPage } from "@/components/workspace/settings-page";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
 import { ROLE_LABEL, type Invite, type MemberRole, type TeamMember } from "@/lib/types";
 
-export function TeamView() {
+/** Quem tem acesso à empresa: papéis, convites e remoção. */
+export function UsersView() {
   const { isAdmin } = useWorkspace();
   return (
-    <>
-      <PageHeader
-        title="Equipe"
-        icon={<UsersIcon className="size-4" />}
-        actions={isAdmin && <InviteDialog />}
-      />
-      <PageBody className="gap-8">
-        <MembersTable />
-        {isAdmin && <PendingInvites />}
-      </PageBody>
-    </>
+    <SettingsPage actions={isAdmin && <InviteDialog />}>
+      <MembersTable />
+      {isAdmin && <PendingInvites />}
+    </SettingsPage>
   );
 }
 

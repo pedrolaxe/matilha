@@ -4,25 +4,25 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BlocksIcon,
   BotIcon,
   CalendarClockIcon,
+  ChartColumnIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronsUpDownIcon,
-  EllipsisIcon,
   HashIcon,
   HouseIcon,
   ListTodoIcon,
   LockIcon,
   LogOutIcon,
   UserPenIcon,
-  MessagesSquareIcon,
+  PlugIcon,
   PlusIcon,
   SearchIcon,
   Settings2Icon,
+  SettingsIcon,
   ShieldIcon,
-  UsersIcon,
+  type LucideIcon,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -55,22 +55,24 @@ import { ROLE_LABEL, type Agent, type Sidebar as SidebarData, type TeamMember } 
 import { cn } from "@/lib/utils";
 import { BrowseChannelsDialog, CreateChannelDialog } from "./channel-dialogs";
 import { NewSectionItem, SectionMenu } from "./section-menu";
-import { useOpenSearch } from "./search-command";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
 
 
 export function AppSidebar() {
   const { slug } = useWorkspace();
   const pathname = usePathname();
-  const openSearch = useOpenSearch();
   const base = `/${slug}`;
 
   const nav = [
     { href: base, label: "Início", icon: HouseIcon, exact: true },
-    { href: `${base}/threads`, label: "Threads", icon: MessagesSquareIcon },
     { href: `${base}/tarefas`, label: "Tarefas", icon: ListTodoIcon },
     { href: `${base}/rotinas`, label: "Rotinas", icon: CalendarClockIcon },
-    { href: `${base}/equipe`, label: "Equipe", icon: UsersIcon },
+    { href: `${base}/agentes`, label: "Agentes", icon: BotIcon, exact: true }, // a conversa com um agente marca só ele, na lista
+  ];
+  const footer = [
+    { href: `${base}/uso`, label: "Uso", icon: ChartColumnIcon },
+    { href: `${base}/integracoes`, label: "Integrações", icon: PlugIcon },
+    { href: `${base}/configuracoes`, label: "Configurações", icon: SettingsIcon },
   ];
 
   return (
@@ -82,25 +84,9 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton onClick={openSearch} className="text-muted-foreground">
-                <SearchIcon />
-                <span>Buscar</span>
-                <kbd className="ml-auto font-mono text-xs">Ctrl K</kbd>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
             {nav.map((item) => (
-              <SidebarMenuItem key={item.href}>
-                <SidebarMenuButton
-                  render={<Link href={item.href} />}
-                  isActive={item.exact ? pathname === item.href : pathname.startsWith(item.href)}
-                >
-                  <item.icon />
-                  <span>{item.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              <NavItem key={item.href} {...item} active={item.exact ? pathname === item.href : pathname.startsWith(item.href)} />
             ))}
-            <MoreMenu />
           </SidebarMenu>
         </SidebarGroup>
 
@@ -108,10 +94,26 @@ export function AppSidebar() {
         <AgentGroup />
       </SidebarContent>
 
-      <SidebarFooter>
+      <SidebarFooter className="border-t">
+        <SidebarMenu>
+          {footer.map((item) => (
+            <NavItem key={item.href} {...item} active={pathname.startsWith(item.href)} />
+          ))}
+        </SidebarMenu>
         <NavUser />
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+function NavItem({ href, label, icon: Icon, active }: { href: string; label: string; icon: LucideIcon; active: boolean }) {
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton render={<Link href={href} />} isActive={active}>
+        <Icon />
+        <span>{label}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 
@@ -180,39 +182,6 @@ function WorkspaceSwitcher() {
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
-  );
-}
-
-function MoreMenu() {
-  const { me, slug } = useWorkspace();
-  const router = useRouter();
-  return (
-    <SidebarMenuItem>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<SidebarMenuButton />}>
-          <EllipsisIcon />
-          <span>Mais</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="min-w-48">
-          <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => router.push(`/${slug}/integracoes`)}>
-              <BlocksIcon />
-              Integrações
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => router.push(`/${slug}/agentes`)}>
-              <BotIcon />
-              Agentes e OpenRouter
-            </DropdownMenuItem>
-            {me.user.isSuperAdmin && (
-              <DropdownMenuItem onClick={() => router.push("/admin")}>
-                <ShieldIcon />
-                Painel do super admin
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </SidebarMenuItem>
   );
 }
 

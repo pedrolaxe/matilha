@@ -191,6 +191,21 @@ export class LlmConfigService {
   }
 }
 
+/** Mês civil ("2026-12") em Brasília (UTC−3, sem horário de verão), seja qual for o fuso do servidor. */
+export function monthOf(date: Date) {
+  return new Date(date.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+
+export function shiftMonth(month: string, by: number) {
+  const [year, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, m - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
+export function monthRange(month: string) {
+  const start = (m: string) => new Date(`${m}-01T00:00:00-03:00`);
+  return { from: start(month), to: start(shiftMonth(month, 1)) };
+}
+
 export function startOfMonth(now = new Date()) {
-  return new Date(now.getFullYear(), now.getMonth(), 1);
+  return monthRange(monthOf(now)).from;
 }

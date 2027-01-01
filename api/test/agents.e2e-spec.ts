@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Test } from '@nestjs/testing';
@@ -265,6 +266,54 @@ describe('Agentes (e2e)', () => {
     const run = await prisma.agentRun.findFirstOrThrow({ where: { triggerMessageId: trigger.body.id } });
     expect(run).toMatchObject({ status: 'DONE', depth: 0, messageId: first.id, promptTokens: 100, completionTokens: 20 });
     expect(Number(run.costUsd)).toBeCloseTo(0.0012);
+  });
+
+  it('uso: soma por agente e por dia de Brasília, bate com o orçamento e não vaza de outra empresa', async () => {
+    const id = await newAgent('e2e-uso');
+    const channelId = await privateChannel();
+    const run = (createdAt: string, extra: object = {}) => ({
+      tenantId: ids.tenant, agentId: id, channelId, triggerMessageId: randomUUID(), chainId: randomUUID(), model: 'fake/model',
+      status: 'DONE' as const, promptTokens: 100, completionTokens: 20, cachedTokens: 50, costUsd: 0.5,
+      createdAt: new Date(createdAt), finishedAt: new Date(new Date(createdAt).getTime() + 10_000), ...extra,
+    });
+    const other = await prisma.tenant.create({ data: { name: 'Outra', slug: `e2e-uso-${Date.now().toString(36)}` } });
+    try {
+      await prisma.agentRun.createMany({
+        data: [
+          run('2025-03-10T15:00:00Z'),
+          run('2025-03-11T02:00:00Z', { finishedAt: new Date('2025-03-11T02:00:30Z') }), // ainda dia 10 em Brasília
+          run('2025-04-01T02:59:00Z', { status: 'ERROR', promptTokens: 0, completionTokens: 0, cachedTokens: 0, costUsd: 0 }), // ainda março
+          run('2025-04-01T03:00:00Z', { costUsd: 9 }), // já é abril
+          run('2025-02-20T12:00:00Z', { promptTokens: 30, completionTokens: 0 }),
+          run('2025-03-12T12:00:00Z', { tenantId: other.id, costUsd: 99 }),
+        ],
+      });
+      await prisma.evalRun.create({ data: { tenantId: ids.tenant, agentId: id, status: 'DONE', config: {}, version: 'x', costUsd: 0.25, createdAt: new Date('2025-03-15T12:00:00Z') } });
+
+      const res = await as('ana').get('/usage?month=2025-03').expect(200);
+      expect(res.body).toMatchObject({ month: '2025-03', isCurrent: false, firstMonth: '2025-02', elapsed: 1, budgetUsd: null, previous: { tokens: 30, costUsd: 0.5 } });
+      const mine = res.body.agents.find((a: { id: string }) => a.id === id);
+      expect(mine).toMatchObject({ runs: 2, failed: 1, tokens: 240, cachedTokens: 100, costUsd: 1.25, evalCostUsd: 0.25, avgSeconds: 20 });
+      expect(mine.days).toEqual([
+        { day: '2025-03-10', runs: 2, tokens: 240, costUsd: 1 },
+        { day: '2025-03-15', runs: 0, tokens: 0, costUsd: 0.25 },
+        { day: '2025-03-31', runs: 0, tokens: 0, costUsd: 0 },
+      ]);
+
+      // Mês atual: a soma dos agentes é o gasto que conta no orçamento.
+      const now = await as('pedro').get('/usage').expect(200);
+      const settings = await as('pedro').get('/agents/settings').expect(200);
+      const total = now.body.agents.reduce((sum: number, a: { costUsd: number }) => sum + a.costUsd, 0);
+      expect(total).toBeCloseTo(settings.body.spentThisMonthUsd, 6);
+
+      await as('ana').get('/usage?month=2999-01').expect(400);
+      await as('ana').get('/usage?month=2025-13').expect(400);
+      await http.get('/api/usage').set('x-tenant', TENANT).expect(401);
+    } finally {
+      await prisma.agentRun.deleteMany({ where: { agentId: id } });
+      await prisma.evalRun.deleteMany({ where: { agentId: id } });
+      await prisma.tenant.delete({ where: { id: other.id } });
+    }
   });
 
   it('conversa maior que a janela: resume o que saiu dela e o resumo entra no prompt seguinte', async () => {

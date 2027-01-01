@@ -8,9 +8,10 @@ O sistema se chamava Agent Central. Só o nome visível mudou: o repositório, a
 
 ## O que tem
 
-- **Conversas:** canais públicos e privados, conversa 1:1 com cada agente, threads, busca (Ctrl+K) e notificações.
+- **Conversas:** canais públicos e privados, conversa 1:1 com cada agente, threads, busca nas mensagens (Ctrl+K) e notificações.
 - **Agentes:** cada um com instruções, modelo, ferramentas e uma cor, que é a do lobinho dele. Respondem quando são citados com @, chamam uns aos outros e pedem aprovação antes de mudar algo fora.
 - **Rotinas:** pedidos em dias e horários fixos, vistos e editados numa agenda semanal. Só rodam com a API e o Docker ligados.
+- **Uso:** tokens, custo e respostas dos agentes por mês, dia a dia, com o orçamento e a projeção do fim do mês.
 - **Gatilhos e memória:** um webhook (Sentry, Azure DevOps ou JSON) aciona um agente, e cada agente guarda fatos entre conversas.
 - **Avaliações:** respostas reais viram casos de teste, com checagens e um juiz de IA.
 - **Integrações:** Jira, Azure DevOps, Sentry e Harness, com uma página de tarefas.
@@ -35,7 +36,7 @@ pnpm dev
 ```
 
 - Copie `api/.env.example` para `api/.env` e preencha `JWT_SECRET`, `APP_ENCRYPTION_KEY` (64 caracteres hex) e `SEED_ADMIN_*`. Para gerar um segredo: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-- Para os agentes responderem, é preciso uma chave do OpenRouter: em `OPENROUTER_API_KEY` no `api/.env` ou na página Agentes.
+- Para os agentes responderem, é preciso uma chave do OpenRouter: em `OPENROUTER_API_KEY` no `api/.env` ou em Configurações → OpenRouter.
 - Copie `web/.env.example` para `web/.env.local`.
 - `pnpm dev` sobe a API e o front juntos. Abra http://localhost:3100 e entre com o `SEED_ADMIN_EMAIL` e a `SEED_ADMIN_PASSWORD`.
 

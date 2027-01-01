@@ -1,8 +1,9 @@
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { NotificationsBell } from "./notifications";
+import { SearchButton } from "./search-command";
 
-/** Cabeçalho das páginas do workspace (no print: "# general"), com o sino de notificações à direita. */
+/** Cabeçalho das páginas do workspace (no print: "# general"), com a busca e o sino de notificações à direita. */
 export function PageHeader({
   title,
   description,
@@ -26,6 +27,7 @@ export function PageHeader({
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {actions}
+        <SearchButton />
         <NotificationsBell />
       </div>
     </header>

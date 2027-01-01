@@ -10,9 +10,9 @@ const searchQuery = z.object({ q: z.string().trim().min(1).max(100) });
 export class SearchController {
   constructor(private readonly search: SearchService) {}
 
-  /** ⌘K: mensagens, canais, pessoas e agentes. */
+  /** ⌘K: mensagens dos canais e das conversas com agentes que a pessoa pode ler. */
   @Get()
-  find(@Query({ schema: searchQuery }) query: z.infer<typeof searchQuery>) {
-    return this.search.search(query.q);
+  async find(@Query({ schema: searchQuery }) query: z.infer<typeof searchQuery>) {
+    return { messages: await this.search.messages(query.q) };
   }
 }

@@ -207,6 +207,37 @@ export interface AgentUsage {
   costUsd: number;
 }
 
+/** O que a página Uso mede. */
+export type UsageMetric = "tokens" | "cost";
+
+export interface AgentMonthUsage extends Pick<Agent, "id" | "name" | "slug" | "color" | "model" | "isActive"> {
+  /** Respostas concluídas. */
+  runs: number;
+  failed: number;
+  cancelled: number;
+  tokens: number;
+  promptTokens: number;
+  cachedTokens: number;
+  /** Respostas + avaliações, como no orçamento. */
+  costUsd: number;
+  evalCostUsd: number;
+  avgSeconds: number | null;
+  /** Só os dias com algum registro. */
+  days: { day: string; runs: number; tokens: number; costUsd: number }[];
+}
+
+export interface MonthUsage {
+  month: string;
+  isCurrent: boolean;
+  firstMonth: string;
+  /** Quanto do mês já passou (0 a 1). */
+  elapsed: number;
+  /** Só no mês atual; null = sem limite. */
+  budgetUsd: number | null;
+  previous: { tokens: number; costUsd: number };
+  agents: AgentMonthUsage[];
+}
+
 /** "42%" da entrada que veio do cache, ou "—" sem uso. */
 export function cacheShare(u: { promptTokens: number; cachedTokens: number } | undefined) {
   if (!u?.promptTokens) return "—";
@@ -342,9 +373,6 @@ export interface SearchMessageHit {
 
 export interface SearchResults {
   messages: SearchMessageHit[];
-  channels: { id: string; name: string; kind: "PUBLIC" | "PRIVATE"; topic: string | null }[];
-  people: { id: string; name: string; avatarUrl: string | null; role: string; title: string | null }[];
-  agents: { id: string; name: string; slug: string; color: string; description: string | null }[];
 }
 
 export type NotifyLevel = "ALL" | "MENTIONS" | "NONE";

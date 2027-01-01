@@ -4,7 +4,6 @@ import { agentIdFromDmKey } from '../agents/agents.service.js';
 import { TenantContext } from '../tenancy/tenant-context.js';
 import { TenantPrisma } from '../tenancy/tenant-prisma.service.js';
 
-const PER_GROUP = 5;
 const MAX_MESSAGES = 20;
 /** Marcadores do trecho destacado (o front troca por <mark>). */
 export const HIT_START = '\u0002';
@@ -42,16 +41,6 @@ export class SearchService {
     private readonly tenant: TenantContext,
   ) {}
 
-  async search(q: string) {
-    const [messages, channels, people, agents] = await Promise.all([
-      this.messages(q),
-      this.channels(q),
-      this.people(q),
-      this.agents(q),
-    ]);
-    return { messages, channels, people, agents };
-  }
-
   /** Mensagens dos canais que a pessoa pode ler: públicos e os que ela é membro. */
   async messages(q: string): Promise<MessageHit[]> {
     const tsquery = toPrefixQuery(q);
@@ -84,50 +73,5 @@ export class SearchService {
         agentId: channelKind === 'AGENT_DM' ? (agentIdFromDmKey(dmKey) ?? null) : null,
       },
     }));
-  }
-
-  private channels(q: string) {
-    const { userId } = this.tenant.require();
-    return this.db.client.channel.findMany({
-      where: {
-        archivedAt: null,
-        kind: { in: ['PUBLIC', 'PRIVATE'] },
-        name: { contains: q, mode: 'insensitive' },
-        OR: [{ kind: 'PUBLIC' }, { members: { some: { userId } } }],
-      },
-      select: { id: true, name: true, kind: true, topic: true },
-      orderBy: { name: 'asc' },
-      take: PER_GROUP,
-    });
-  }
-
-  private async people(q: string) {
-    const rows = await this.db.client.membership.findMany({
-      where: {
-        status: 'ACTIVE',
-        // E-mail só quando a pessoa digita um: senão o domínio casa com todo mundo.
-        user: q.includes('@') ? { email: { contains: q, mode: 'insensitive' } } : { name: { contains: q, mode: 'insensitive' } },
-      },
-      select: { role: true, title: true, user: { select: { id: true, name: true, avatarUrl: true } } },
-      orderBy: { user: { name: 'asc' } },
-      take: PER_GROUP,
-    });
-    return rows.map((m) => ({ ...m.user, role: m.role, title: m.title }));
-  }
-
-  private agents(q: string) {
-    return this.db.client.agent.findMany({
-      where: {
-        isActive: true,
-        OR: [
-          { name: { contains: q, mode: 'insensitive' } },
-          { slug: { contains: q, mode: 'insensitive' } },
-          { description: { contains: q, mode: 'insensitive' } },
-        ],
-      },
-      select: { id: true, name: true, slug: true, color: true, description: true },
-      orderBy: { name: 'asc' },
-      take: PER_GROUP,
-    });
   }
 }

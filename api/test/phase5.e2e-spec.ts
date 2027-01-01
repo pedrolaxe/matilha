@@ -105,14 +105,6 @@ describe('Fase 5 (e2e)', () => {
       expect(ana.body.messages.map((m: { id: string }) => m.id)).toContain(msg.id);
       const bruno = await as('bruno').get(`/search?q=${MARK}%20segredo`).expect(200);
       expect(bruno.body.messages).toEqual([]);
-      expect(bruno.body.channels.map((c: { id: string }) => c.id)).not.toContain(ids.private);
-    });
-
-    it('acha pessoas, agentes e canais pelo nome', async () => {
-      const res = await as('pedro').get('/search?q=ana').expect(200);
-      expect(res.body.people.map((p: { id: string }) => p.id)).toContain(ids.ana);
-      const agents = await as('pedro').get('/search?q=coorden').expect(200);
-      expect(agents.body.agents.length).toBeGreaterThan(0);
     });
 
     it('termo só de pontuação não quebra a consulta', async () => {
