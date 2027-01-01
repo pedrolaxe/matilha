@@ -9,7 +9,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
-// Exige o Postgres do docker-compose (pnpm db:up) e o seed (pnpm db:seed).
+// Exige o Postgres no ar (pnpm db:up) e o seed (pnpm db:seed).
 // Cria uma empresa e um usuário descartáveis e apaga tudo no fim.
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL!;
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD!;

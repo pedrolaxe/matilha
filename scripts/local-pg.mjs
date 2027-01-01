@@ -1,5 +1,5 @@
-// Postgres embutido: roda na máquina, sem Docker. Liga com LOCAL_POSTGRES=true no api/.env;
-// usuário, senha, porta e banco saem da DATABASE_URL. Dados em ~/.matilha/postgres.
+// Postgres embutido: vem com o pnpm install e roda na máquina. Com LOCAL_POSTGRES=false no api/.env, os
+// scripts usam o Postgres que estiver na DATABASE_URL, sem ligar nada. Usuário, senha, porta e banco saem da DATABASE_URL. Dados em ~/.matilha/postgres.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,19 +20,19 @@ export function env(name) {
   return existsSync(file) ? require('dotenv').parse(readFileSync(file))[name] : undefined;
 }
 
-export const isLocal = () => env('LOCAL_POSTGRES') === 'true';
+export const isLocal = () => env('LOCAL_POSTGRES') !== 'false';
 export const home = () => env('MATILHA_HOME') || join(homedir(), '.matilha');
 const dataDir = () => join(home(), 'postgres');
 
 function target() {
   const url = new URL(env('DATABASE_URL') ?? '');
-  if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('com LOCAL_POSTGRES=true, a DATABASE_URL precisa apontar para 127.0.0.1');
+  if (!['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('a DATABASE_URL precisa apontar para 127.0.0.1 (ou use LOCAL_POSTGRES=false, se o Postgres for outro)');
   return { url, port: url.port || '5432', user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), database: url.pathname.slice(1) };
 }
 
 async function binaries() {
   if (process.platform === 'win32' && process.arch === 'x64') return import('@embedded-postgres/windows-x64');
-  throw new Error('o Postgres embutido só está configurado para Windows x64; nesta máquina, use o Docker (LOCAL_POSTGRES vazio)');
+  throw new Error('o Postgres embutido só está configurado para Windows x64; nesta máquina, use um Postgres seu: LOCAL_POSTGRES=false e a DATABASE_URL dele no api/.env');
 }
 
 async function connect(database) {
@@ -95,7 +95,7 @@ export async function start() {
       console.log('Preparando o Postgres local pela primeira vez…');
       init(bin);
     }
-    // Mensagens em inglês e UTC, como no contêiner. Solto do terminal: o Ctrl-C não o derruba antes da API.
+    // Mensagens em inglês (os testes conferem) e UTC. Solto do terminal: o Ctrl-C não o derruba antes da API.
     const options = `-p ${port} -h 127.0.0.1 -c lc_messages=C -c timezone=UTC -c log_timezone=UTC`;
     spawnSync(bin.pg_ctl, ['-D', dataDir(), '-l', join(home(), 'postgres.log'), '-o', options, '-W', 'start'], { stdio: 'ignore', detached: true, windowsHide: true });
     const until = Date.now() + START_MS;
@@ -160,9 +160,9 @@ export async function follow(pid) {
   if (mine()) await stop();
 }
 
-/** Roda com o Postgres no ar; se foi preciso ligar, desliga no fim (a não ser que o pnpm dev tenha subido nesse meio-tempo). */
+/** Roda com o Postgres no ar; se foi preciso ligar o embutido, desliga no fim (a não ser que o pnpm dev tenha subido nesse meio-tempo). */
 export async function withServer(run) {
-  const started = await start();
+  const started = isLocal() && (await start());
   try {
     return await run();
   } finally {

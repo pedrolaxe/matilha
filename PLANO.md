@@ -16,7 +16,7 @@ Fica de fora: **Drive**.
 
 ```
 agent-central/
-├── docker-compose.yml     # postgres, redis
+├── scripts/               # Postgres embutido, backup
 ├── package.json           # workspace pnpm (scripts dev/build/lint na raiz)
 ├── pnpm-workspace.yaml
 ├── .env.example
@@ -39,13 +39,13 @@ agent-central/
 |---|---|---|
 | Front | Next.js 16 + shadcn/ui + Tailwind, tema escuro como o da imagem | Pedido; mesmo padrão da Central STV |
 | Back | NestJS 11 + Prisma | Módulos claros; Prisma dá migrations e tipos |
-| Banco | Postgres 17: no Docker (porta **5433**, para não brigar com outros Postgres locais) ou embutido, sem Docker (5434, `LOCAL_POSTGRES=true`) | Pedido |
+| Banco | Postgres 17 embutido (porta **5434**, para não brigar com outros Postgres locais) | Pedido |
 | Tempo real | Socket.IO (`@nestjs/websockets`), salas por canal | Mensagens, digitando, presença, streaming dos agentes |
 | Fila | Redis + BullMQ, ou Postgres no modo local (sem `REDIS_URL`) | As respostas dos agentes rodam fora do request, com retry e limite de concorrência |
 | LLM | OpenRouter (API compatível com OpenAI, SDK `openai` com `baseURL`) | Pedido: mais barato que Claude direto; o modelo é escolhido por agente |
 | Auth | JWT de acesso (15 min) + refresh token em cookie httpOnly, senha com argon2 | Simples e sem dependência externa |
 
-Portas sugeridas: web **3100**, api **4100**, postgres **5433**, redis **6380**. Ficam fora da 3333/3335 da Harness Central e das portas da Central STV.
+Portas sugeridas: web **3100**, api **4100**, postgres **5434**. Ficam fora da 3333/3335 da Harness Central e das portas da Central STV.
 
 ---
 
@@ -149,7 +149,7 @@ mensagem salva → detector de gatilho → job BullMQ (agent-run)
 
 Nesta versão os chats são **só texto**: não há upload, S3, R2 nem MinIO. Avatares de pessoas e agentes usam iniciais com a cor de cada um.
 
-Quando os anexos entrarem, a ideia é: upload direto do navegador para R2 ou S3 por URL pré-assinada (`@aws-sdk/client-s3`), MinIO no Docker para desenvolvimento, configuração por plataforma e por empresa com "testar conexão", e agentes lendo os anexos como contexto. Isso só acrescenta uma tabela `Attachment`, então nada no modelo atual precisa mudar por causa disso.
+Quando os anexos entrarem, a ideia é: upload direto do navegador para R2 ou S3 por URL pré-assinada (`@aws-sdk/client-s3`), MinIO para desenvolvimento, configuração por plataforma e por empresa com "testar conexão", e agentes lendo os anexos como contexto. Isso só acrescenta uma tabela `Attachment`, então nada no modelo atual precisa mudar por causa disso.
 
 ---
 
@@ -205,7 +205,7 @@ Próximos plugins candidatos, sem esforço agora além da interface: GitHub, Azu
 
 ### Fase 0 — Fundação
 - [x] Workspace pnpm com `api/` (Nest) e `web/` (Next + shadcn init, tema escuro)
-- [x] `docker-compose.yml`: postgres 17 e redis 7
+- [x] `docker-compose.yml`: postgres 17 e redis 7 (removido em 2027-01-01: o Postgres é embutido)
 - [x] Prisma configurado, primeira migration, `.env.example`, scripts `pnpm dev` (sobe api + web), `db:migrate` e `db:seed`
 - [x] ESLint/Prettier, `tsc --noEmit` e `git init` com `.gitignore`
 
@@ -245,7 +245,7 @@ Próximos plugins candidatos, sem esforço agora além da interface: GitHub, Azu
 - [x] Notificações (sino + notificação do navegador), preferências por canal
 - [x] RLS no Postgres como segunda barreira do multi-tenant; rate limit na API
 - [x] Testes: unitários do runner e da proteção contra loop, e2e da API (Vitest + Supertest), smoke do front (Playwright)
-- [x] Dockerfiles de api e web para deploy
+- [x] Dockerfiles de api e web para deploy (removidos em 2027-01-01)
 
 > Como ficou: **busca** em `GET /search?q=`: `Message.search` é uma coluna gerada (`to_tsvector('portuguese', …)`, sem os tokens de menção) com índice GIN; cada palavra vira prefixo (`deploy:* & prod:*`) e o trecho volta com os termos marcados. Só entram canais públicos e os que a pessoa é membro. No front, Ctrl+K / ⌘K abre a paleta, e abrir uma mensagem leva ao canal com `?m=<id>` (rola e destaca) ou à thread. **Notificações**: tabela `Notification` (menção, DM/1:1 com agente, resposta em thread em que a pessoa participa, "todas as mensagens" do canal, aprovação pendente), criadas pelo `NotificationsService` a partir do `MessageHooks` (pessoas) e do `AgentMessagesService.finish` (agentes); evento `notification.created` no socket. Sino no rodapé da sidebar, notificação do sistema quando a aba está em segundo plano (com permissão) e, no menu do canal, "Todas / Só menções e threads / Nada" (`ChannelMember.notifyLevel`). Abrir o canal ou a thread marca como lidas. **RLS**: papel `ac_tenant` com política `tenantId = current_setting('app.tenant_id')` em toda tabela de empresa; o `TenantPrisma` roda cada consulta numa transação com `SET LOCAL ROLE ac_tenant` (e `db.raw()` para SQL cru). Sem `app.tenant_id` a consulta falha. Workers e dados da plataforma continuam no `PrismaService` puro. **Rate limit**: `@nestjs/throttler` com contadores no Redis, 300/min por pessoa (ou IP), 20/min por IP em login e aceite de convite; `TRUST_PROXY` atrás de proxy. O socket também cai quando a pessoa é removida, a empresa é suspensa ou o token vence. **Docker**: `api/Dockerfile` (alvos `runtime` e `migrate`), `web/Dockerfile` (Next standalone, `NEXT_PUBLIC_API_URL` no build) e `docker-compose.prod.yml` com Postgres, Redis, migração, API e web. Em 2026-12-07: o `?m=` carrega mensagens antigas (`GET /channels/:id/messages?around=<id>`: 10 antes dela até a mais nova, até 1000) e as DMs ganharam o aviso "Todas / Nada".
 
