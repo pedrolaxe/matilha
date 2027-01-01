@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <title>Matilha</title>
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { margin: 0; min-height: 100vh; padding: 32px 0; display: grid; place-items: center; background: #13110f; color: #fafafa; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+      main { width: min(400px, 90vw); display: grid; gap: 20px; }
+      header { display: grid; gap: 12px; }
+      img { width: 64px; height: 64px; }
+      h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+      p { margin: 0; color: #aaa49e; }
+      ol { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+      ol li { flex: 1; padding-top: 8px; border-top: 3px solid #3a3632; color: #8f8983; font-size: 13px; }
+      ol li[aria-current], ol li.done { border-color: #ceff00; }
+      ol li[aria-current] { color: #fafafa; font-weight: 600; }
+      form { display: grid; gap: 14px; }
+      label { display: grid; gap: 4px; font-size: 13px; }
+      small { color: #8f8983; font-size: 12px; }
+      input:not([type="checkbox"]) { height: 38px; padding: 0 12px; border-radius: 8px; border: 1px solid #3a3632; background: #1d1a18; color: inherit; font: inherit; }
+      .check { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; padding: 12px; border: 1px solid #3a3632; border-radius: 8px; font-size: 14px; }
+      .check small { grid-column: 2; }
+      .check input { width: 16px; height: 16px; accent-color: #ceff00; }
+      .actions { display: flex; gap: 8px; }
+      button { flex: 1; height: 38px; border: 1px solid transparent; border-radius: 8px; background: #ceff00; color: #13110f; font: inherit; font-weight: 600; cursor: pointer; }
+      button[type="button"] { flex: 0 0 auto; padding: 0 16px; border-color: #3a3632; background: transparent; color: inherit; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      input:focus-visible, button:focus-visible { outline: 2px solid #ceff00; outline-offset: 2px; }
+      [role="alert"] { color: #ff8f80; font-size: 13px; }
+      [role="alert"]:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="assets/icon.png" alt="" />
+        <h1 id="title">Matilha</h1>
+        <p id="text" role="status">Acordando a matilha…</p>
+      </header>
+      <ol id="steps" aria-label="Etapas" hidden>
+        <li data-for="conta">Sua conta</li>
+        <li data-for="empresa">Sua empresa</li>
+        <li data-for="pronto">Pronto</li>
+      </ol>
+
+      <form id="conta" hidden>
+        <label>Nome <input name="name" autocomplete="name" minlength="2" maxlength="80" required /></label>
+        <label>E-mail <input name="email" type="email" autocomplete="email" required /></label>
+        <label>Senha <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="1024" required /><small>8 caracteres ou mais. Guarde bem: ela fica só neste computador e não há como recuperar.</small></label>
+        <label>Repita a senha <input name="repeat" type="password" autocomplete="new-password" required /></label>
+        <div role="alert"></div>
+        <div class="actions"><button>Continuar</button></div>
+      </form>
+
+      <form id="empresa" hidden>
+        <label>Nome da empresa <input name="company" autocomplete="organization" minlength="2" maxlength="80" required /><small>Ou da equipe, ou do projeto. Ela já vem com o canal #general.</small></label>
+        <div role="alert"></div>
+        <div class="actions"><button type="button" id="back">Voltar</button><button>Criar empresa</button></div>
+      </form>
+
+      <form id="pronto" hidden>
+        <label class="check"><input name="autostart" type="checkbox" /> Iniciar com o Windows <small>Abre sem janela, no ícone perto do relógio, para as rotinas dos agentes rodarem no horário.</small></label>
+        <div role="alert"></div>
+        <div class="actions"><button>Abrir a Matilha</button></div>
+      </form>
+    </main>
+    <script>
+      const TEXTS = {
+        conta: ['Boas-vindas à Matilha', 'Crie a sua conta. Ela será a de super admin, que cuida de tudo neste computador.'],
+        empresa: ['Crie a sua empresa', 'É nela que ficam os canais, as pessoas e os agentes. Dá para criar outras depois.'],
+        pronto: ['Tudo pronto', 'Sua matilha já pode correr.'],
+      };
+      const ORDER = Object.keys(TEXTS);
+      const byId = (id) => document.getElementById(id);
+      const alertOf = (step) => byId(step).querySelector('[role="alert"]');
+      const values = (step) => Object.fromEntries(new FormData(byId(step)));
+      let onlyCompany = false;
+
+      function waiting() {
+        byId('steps').hidden = true;
+        for (const step of ORDER) byId(step).hidden = true;
+        byId('title').textContent = 'Matilha';
+        byId('text').textContent = 'Acordando a matilha…';
+      }
+
+      function go(step, problem = '') {
+        const [title, text] = TEXTS[step];
+        byId('title').textContent = title;
+        byId('text').textContent = text;
+        byId('steps').hidden = false;
+        for (const item of byId('steps').children) {
+          const name = item.dataset.for;
+          item.hidden = onlyCompany && name === 'conta';
+          item.classList.toggle('done', ORDER.indexOf(name) < ORDER.indexOf(step));
+          if (name === step) item.setAttribute('aria-current', 'step');
+          else item.removeAttribute('aria-current');
+        }
+        for (const name of ORDER) byId(name).hidden = name !== step;
+        byId('back').hidden = onlyCompany;
+        alertOf(step).textContent = problem;
+        byId(step).querySelector('input').focus();
+      }
+
+      /** Trava o botão enquanto espera o app. */
+      async function busy(step, run) {
+        const button = byId(step).querySelector('button:not([type])');
+        button.disabled = true;
+        alertOf(step).textContent = '';
+        try {
+          await run();
+        } catch {
+          alertOf(step).textContent = 'Algo deu errado. Tente de novo.';
+        } finally {
+          button.disabled = false;
+        }
+      }
+
+      byId('conta').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const { password, repeat } = values('conta');
+        if (password === repeat) return go('empresa');
+        alertOf('conta').textContent = 'As duas senhas não são iguais.';
+        byId('conta').elements.repeat.focus();
+      });
+      byId('back').addEventListener('click', () => go('conta'));
+      byId('empresa').addEventListener('submit', (event) => {
+        event.preventDefault();
+        void busy('empresa', async () => {
+          const { name, email, password } = values('conta');
+          const problem = await window.matilha.configure({ name, email, password, ...values('empresa') });
+          if (problem) return go(onlyCompany ? 'empresa' : problem.step, problem.message);
+          byId('conta').reset();
+          go('pronto');
+        });
+      });
+      byId('pronto').addEventListener('submit', (event) => {
+        event.preventDefault();
+        void busy('pronto', async () => {
+          await window.matilha.finishSetup({ autostart: byId('pronto').elements.autostart.checked });
+          waiting();
+        });
+      });
+
+      // O main.mjs troca só o # quando o banco fica pronto: a página não recarrega.
+      const start = () => {
+        const step = location.hash.slice(1);
+        if (step !== 'conta' && step !== 'empresa') return;
+        onlyCompany = step === 'empresa';
+        go(step);
+      };
+      addEventListener('hashchange', start);
+      start();
+    </script>
+  </body>
+</html>

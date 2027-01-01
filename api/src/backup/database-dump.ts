@@ -314,12 +314,25 @@ async function migrate(url: string, names: string[], dir: string) {
       logs text, rolled_back_at timestamptz, started_at timestamptz not null default now(), applied_steps_count integer not null default 0)`);
     for (const name of names) {
       const sql = readFileSync(join(dir, name, 'migration.sql'));
+      await db.query('begin'); // a mudança e o registro dela entram juntos
       await db.query(sql.toString('utf8'));
       await db.query(`insert into ${MIGRATIONS_TABLE} (id, checksum, migration_name, finished_at, applied_steps_count) values ($1, $2, $3, now(), 1)`, [
         randomUUID(),
         createHash('sha256').update(sql).digest('hex'),
         name,
       ]);
+      await db.query('commit');
     }
   });
+}
+
+/** Aplica o que falta, sem o CLI do Prisma (o app do Windows usa ao abrir). */
+export async function migrateToLatest(url: string, dir = MIGRATIONS_DIR) {
+  const done = await withClient<string[]>(url, async (db) => {
+    const { rows } = await db.query<{ found: boolean }>(`select to_regclass('public.${MIGRATIONS_TABLE}') is not null as found`);
+    return rows[0].found ? appliedMigrations(db) : [];
+  });
+  const known = knownMigrations(dir);
+  if (done.some((name) => !known.includes(name))) throw new DumpError('Este banco é de uma versão mais nova da Matilha. Atualize o aplicativo.');
+  await migrate(url, known.filter((name) => !done.includes(name)), dir);
 }

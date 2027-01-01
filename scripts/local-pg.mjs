@@ -31,7 +31,12 @@ function target() {
 }
 
 async function binaries() {
-  if (process.platform === 'win32' && process.arch === 'x64') return import('@embedded-postgres/windows-x64');
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    const { initdb, pg_ctl } = await import('@embedded-postgres/windows-x64');
+    // No app instalado, os programas ficam ao lado do server.asar: o Windows não executa nada de dentro dele.
+    const outside = (path) => path.replace(/\.asar(?=[\\/])/, '.asar.unpacked');
+    return { initdb: outside(initdb), pg_ctl: outside(pg_ctl) };
+  }
   throw new Error('o Postgres embutido ainda só existe para Windows x64 (Mac e Linux: em breve); por enquanto, use um Postgres seu: LOCAL_POSTGRES=false e a DATABASE_URL dele no api/.env');
 }
 
@@ -95,9 +100,10 @@ export async function start() {
       console.log('Preparando o Postgres local pela primeira vez…');
       init(bin);
     }
-    // Mensagens em inglês (os testes conferem) e UTC. Solto do terminal: o Ctrl-C não o derruba antes da API.
+    // Mensagens em inglês (os testes conferem) e UTC. Nada de detached: sem console, o pg_ctl faz o Windows abrir
+    // uma janela para o Postgres. Com windowsHide, o console é só dele, escondido, e o Ctrl-C do terminal não chega lá.
     const options = `-p ${port} -h 127.0.0.1 -c lc_messages=C -c timezone=UTC -c log_timezone=UTC`;
-    spawnSync(bin.pg_ctl, ['-D', dataDir(), '-l', join(home(), 'postgres.log'), '-o', options, '-W', 'start'], { stdio: 'ignore', detached: true, windowsHide: true });
+    spawnSync(bin.pg_ctl, ['-D', dataDir(), '-l', join(home(), 'postgres.log'), '-o', options, '-W', 'start'], { stdio: 'ignore', windowsHide: true });
     const until = Date.now() + START_MS;
     while (!(await isUp())) {
       if (Date.now() > until) throw new Error(`o Postgres local não abriu; veja ${join(home(), 'postgres.log')}`);

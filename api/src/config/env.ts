@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().default(4100),
+  // Endereço em que a API escuta. Vazio = todos; o app do Windows usa só 127.0.0.1.
+  API_HOST: z.string().optional(),
   WEB_ORIGIN: z.string().url().default('http://localhost:3100'),
   DATABASE_URL: z.string().url(),
   // Vazio = modo local: filas no Postgres, cache e limites na memória, uma instância só da API.

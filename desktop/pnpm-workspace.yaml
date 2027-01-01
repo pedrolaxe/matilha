@@ -1,0 +1,6 @@
+# Fora do workspace da raiz de propósito: quem só roda a Matilha no navegador não baixa o Electron.
+packages: []
+
+onlyBuiltDependencies:
+  - electron
+  - electron-winstaller

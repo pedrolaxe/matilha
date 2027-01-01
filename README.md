@@ -26,6 +26,7 @@ Quem comanda a matilha é o Nico, o chihuahua mascote do projeto: pequeno no tam
 | `api/` | NestJS 12 + Prisma 7 (ESM) | 4100 (`/api`) |
 | `web/` | Next.js 16 + shadcn/ui (base-nova, temas escuro e claro) | 3100 |
 | `scripts/` | Postgres embutido, `pnpm dev`, backup e restauração | 5434 |
+| `desktop/` | App para Windows (Electron), em teste | 3110, 4110, 5435 |
 
 ## Rodar local
 
@@ -63,6 +64,7 @@ pnpm dev
 | `pnpm db:restore` | Restaura um backup num banco à parte; com `--aplicar`, ele vira o banco da central |
 | `pnpm db:studio` | Prisma Studio |
 | `pnpm lint` / `typecheck` / `build` | Em todos os pacotes |
+| `pnpm release 0.3.0` | Põe a versão nova nos quatro `package.json` e no [CHANGELOG.md](CHANGELOG.md), sem commit nem tag |
 
 ## Backup e restauração
 
@@ -87,6 +89,23 @@ As filas dos agentes e os horários das rotinas ficam no Postgres, e cache, limi
 
 - Rotina que venceu com a API desligada roda uma vez quando ela volta.
 - Ao trocar de modo, os trabalhos que estavam na fila não passam para o outro.
+
+## App para Windows (em teste)
+
+Para gerar o instalador, com as dependências da raiz já instaladas:
+
+```powershell
+pnpm --dir desktop install
+pnpm --dir desktop dist
+```
+
+O `desktop/dist/Matilha-Setup-<versão>.exe` instala só para o seu usuário, em `%LOCALAPPDATA%\Programs\matilha`, sem pedir administrador. Ele ainda não é assinado, então o Windows pode mostrar o aviso do SmartScreen.
+
+- Na primeira vez, um assistente cria a conta de super admin e a empresa, e já entra. Não há como recuperar essa senha: guarde-a.
+- Fechar a janela deixa a Matilha ligada no ícone perto do relógio, para as rotinas continuarem. Para desligar, clique nele com o botão direito → Sair.
+- **Configurações → Aplicativo** tem a opção "Iniciar com o Windows" e a versão instalada (a aba só aparece dentro do app).
+- Os dados ficam em `~/.matilha/app`, separados do `pnpm dev`, e continuam lá se você desinstalar. O `config.json` dessa pasta tem as chaves: sem ele, o banco não abre.
+- O app não faz backup sozinho: use Configurações → Banco de dados → Exportar.
 
 ## Testes
 

@@ -19,3 +19,7 @@ api/src/generated/
 # Playwright
 web/test-results/
 web/playwright-report/
+
+# app do Windows: servidor montado e ícone gerado do icon.svg
+desktop/build/
+desktop/assets/icon.png

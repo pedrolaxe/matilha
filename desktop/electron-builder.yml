@@ -1,0 +1,25 @@
+appId: app.matilha.desktop
+productName: Matilha
+directories:
+  output: dist
+  buildResources: assets
+files:
+  - main.mjs
+  - ports.mjs
+  - preload.cjs
+  - setup.html
+  - assets/icon.png
+  - package.json
+# A API, o front e o Postgres vão para resources/server.asar (o builder pularia os node_modules deles).
+afterPack: scripts/after-pack.cjs
+npmRebuild: false
+win:
+  icon: assets/icon.png
+  target: nsis
+nsis:
+  # Por usuário, em %LOCALAPPDATA%\Programs\matilha: não pede administrador.
+  oneClick: true
+  perMachine: false
+  include: assets/installer.nsh
+  artifactName: Matilha-Setup-${version}.${ext}
+  deleteAppDataOnUninstall: false
