@@ -209,7 +209,7 @@ export function AgentForm({
                   onChange={(e) => set("color", e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`)}
                 />
               </div>
-              <FieldDescription>É a cor do lobinho dele, e é por ela que a equipe reconhece o agente nas conversas.</FieldDescription>
+              <FieldDescription>É a cor das manchas do cachorro dele, e é por ela que a equipe reconhece o agente nas conversas.</FieldDescription>
             </Field>
 
             <FieldSeparator />

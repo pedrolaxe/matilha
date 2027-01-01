@@ -317,7 +317,7 @@ function EventBlock({ event, runsLoaded, onEdit }: { event: CalendarEvent; runsL
         }
       >
         <AgentAvatar color={agent.color} size="sm" className={cn("shrink-0 data-[size=sm]:size-5", muted && "opacity-60")} />
-        {/* Dividindo o dia, o espaço vai para o nome (a hora está na linha); com três ou mais, só o lobinho. */}
+        {/* Dividindo o dia, o espaço vai para o nome (a hora está na linha); com três ou mais, só o avatar. */}
         {event.lanes === 1 && <span className="shrink-0 text-muted-foreground tabular-nums">{time}</span>}
         {event.lanes < 3 && <span className={cn("min-w-0 flex-1 truncate font-medium", muted && "text-muted-foreground")}>{routine.name}</span>}
         {state && event.lanes < 3 && <span className="shrink-0 text-muted-foreground">{state.icon}</span>}

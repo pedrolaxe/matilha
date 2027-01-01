@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 
 const FPS = 30;
 const FONT_PX = 10;
-/** Abaixo desta largura (celular): letra menor e só os três da frente, para os lobos seguirem legíveis. */
+/** Abaixo desta largura (celular): letra menor e só os três da frente, para os cachorros seguirem legíveis. */
 const NARROW_PX = 600;
 const NARROW_FONT_PX = 6;
 const LINE = 1.08;
@@ -14,30 +14,34 @@ const SUB_Y = 4;
 const TAU = Math.PI * 2;
 
 /** Camadas de tinta, de trás para a frente. */
-const INK = { none: 0, sky: 1, hills: 2, ground: 3, far: 4, near: 5, leader: 6 } as const;
+const INK = { none: 0, sky: 1, hills: 2, ground: 3, far: 4, near: 5, nico: 6, patch: 7 } as const;
 type Ink = (typeof INK)[keyof typeof INK];
 
-interface Wolf {
+interface Dog {
   /** Lugar na matilha: 0 = esquerda, 1 = direita da área de corrida. */
   x: number;
-  /** Tamanho em relação ao líder; os menores estão mais longe. */
+  /** Altura do ombro em relação aos da frente; no fundo, menor é mais longe. O Nico é pequeno mesmo. */
   size: number;
-  /** Altura do chão, em alturas de lobo acima da frente. */
+  /** Altura do chão, em alturas de cachorro acima da frente. */
   lift: number;
   phase: number;
   rate: number;
   ink: Ink;
 }
 
-// De trás para a frente (quem vem depois cobre). O líder vai à frente, na cor da marca.
-const PACK: Wolf[] = [
-  { x: 0.36, size: 0.52, lift: 2.7, phase: 0.15, rate: 1.06, ink: INK.far },
-  { x: 0.66, size: 0.55, lift: 2.45, phase: 0.62, rate: 1.03, ink: INK.far },
-  { x: 0.1, size: 0.72, lift: 1.45, phase: 0.4, rate: 0.98, ink: INK.near },
-  { x: 0.44, size: 0.76, lift: 1.25, phase: 0.85, rate: 1.01, ink: INK.near },
-  { x: 0.23, size: 0.96, lift: 0, phase: 0.05, rate: 0.96, ink: INK.near },
-  { x: 0.68, size: 1.08, lift: 0.12, phase: 0.5, rate: 1, ink: INK.leader },
+// De trás para a frente (quem vem depois cobre). O Nico puxa o bando: pequeno, na ponta e com a passada mais ligeira.
+const NICO: Dog = { x: 0.8, size: 0.66, lift: 0, phase: 0.5, rate: 1.3, ink: INK.nico };
+const PACK: Dog[] = [
+  { x: 0.33, size: 0.52, lift: 2.7, phase: 0.15, rate: 1.06, ink: INK.far },
+  { x: 0.6, size: 0.55, lift: 2.45, phase: 0.62, rate: 1.03, ink: INK.far },
+  { x: 0.02, size: 0.74, lift: 1.45, phase: 0.4, rate: 0.98, ink: INK.near },
+  { x: 0.33, size: 0.8, lift: 1.25, phase: 0.85, rate: 1.01, ink: INK.near },
+  { x: 0.1, size: 1, lift: 0, phase: 0.05, rate: 0.96, ink: INK.near },
+  { x: 0.47, size: 1.08, lift: 0.1, phase: 0.35, rate: 1, ink: INK.near },
+  NICO,
 ];
+/** Cor das manchas do Nico no molde: só marca a região, a cor de verdade vem do tema. */
+const PATCH = "#f00";
 
 type Pt = [number, number];
 
@@ -64,10 +68,11 @@ function joint(a: Pt, b: Pt, l1: number, l2: number, bend: 1 | -1): { mid: Pt; e
 }
 
 /**
- * Lobo a galope, de perfil, correndo para a direita. Unidade = altura do ombro;
+ * Cachorro a galope, de perfil, correndo para a direita. O Nico é chihuahua: cabeça redonda,
+ * focinho curto, orelhas grandes em pé e rabo de raposa; os outros têm a orelha caída ao vento. Unidade = altura do ombro;
  * a origem é o chão embaixo do meio do corpo.
  */
-function drawWolf(ctx: CanvasRenderingContext2D, cycle: number) {
+function drawDog(ctx: CanvasRenderingContext2D, cycle: number, nico: boolean) {
   const a = cycle * TAU;
   const bob = 0.05 * Math.sin(a + 0.6);
   const pitch = 0.07 * Math.sin(a - 0.5);
@@ -102,18 +107,34 @@ function drawWolf(ctx: CanvasRenderingContext2D, cycle: number) {
     limb([from, knee, mid, end, [end[0] + 0.09, end[1] + 0.03]], [0.26, 0.16, 0.085, 0.07]);
   };
 
+  const patch = (on: boolean) => {
+    ctx.fillStyle = on ? PATCH : "#000";
+  };
+  patch(false);
+
   hind(0.1);
   front(0.62);
 
-  // Rabo: solto para trás, ondulando com a passada.
+  // Rabo erguido, abanando com a passada.
   const wag = 0.1 * Math.sin(a - 1.2);
-  ctx.beginPath();
-  ctx.moveTo(hip[0] - 0.02, hip[1] - 0.1);
-  ctx.quadraticCurveTo(hip[0] - 0.4, hip[1] - 0.16 + wag * 0.4, hip[0] - 0.82, hip[1] + 0.06 + wag);
-  ctx.quadraticCurveTo(hip[0] - 0.45, hip[1] + 0.12 + wag * 0.5, hip[0] - 0.02, hip[1] + 0.06);
-  ctx.fill();
+  const root: Pt = [hip[0] - 0.04, hip[1] - 0.06];
+  if (nico) {
+    // De raposa: sai fino do corpo, engrossa no meio e termina em ponta.
+    const tip: Pt = [root[0] - 1.02, root[1] - 0.42 + wag * 1.6];
+    ctx.beginPath();
+    ctx.moveTo(root[0] + 0.06, root[1] - 0.06);
+    ctx.bezierCurveTo(root[0] - 0.3, root[1] - 0.3 + wag * 0.4, root[0] - 0.55, root[1] - 0.62 + wag, ...tip);
+    ctx.bezierCurveTo(root[0] - 0.9, root[1] + 0.12 + wag, root[0] - 0.35, root[1] + 0.3 + wag * 0.4, root[0], root[1] + 0.1);
+    ctx.fill();
+  } else {
+    ctx.lineWidth = 0.1;
+    ctx.beginPath();
+    ctx.moveTo(...root);
+    ctx.quadraticCurveTo(root[0] - 0.36, root[1] - 0.02, root[0] - 0.58, root[1] - 0.42 + wag);
+    ctx.stroke();
+  }
 
-  // Tronco: peito fundo, cintura fina, cernelha com pelo.
+  // Tronco: peito fundo, cintura fina.
   ctx.beginPath();
   ctx.moveTo(hip[0] - 0.12, hip[1] + 0.02);
   ctx.quadraticCurveTo(hip[0] - 0.08, hip[1] - 0.19, hip[0] + 0.14, hip[1] - 0.17);
@@ -124,23 +145,48 @@ function drawWolf(ctx: CanvasRenderingContext2D, cycle: number) {
   ctx.quadraticCurveTo(hip[0] - 0.08, hip[1] + 0.2, hip[0] - 0.12, hip[1] + 0.02);
   ctx.fill();
 
-  // Pescoço e cabeça: baixos e à frente, como em corrida.
+  if (nico) {
+    patch(true); // manchas do lombo
+    ctx.beginPath();
+    ctx.ellipse(-0.34, hip[1] + 0.02 + arch * 0.5, 0.17, 0.15, 0, 0, TAU);
+    ctx.ellipse(0.1, -0.92 + bob + arch, 0.13, 0.11, 0, 0, TAU);
+    ctx.fill();
+    patch(false);
+  }
+
   ctx.save();
   ctx.translate(shoulder[0] + 0.1, shoulder[1] - 0.1);
   ctx.rotate(-0.12 - pitch * 1.2);
-  ctx.beginPath();
-  ctx.moveTo(-0.2, -0.12);
-  ctx.lineTo(0.26, -0.34); // nuca
-  ctx.lineTo(0.27, -0.52); // orelha
-  ctx.lineTo(0.42, -0.36);
-  ctx.quadraticCurveTo(0.54, -0.33, 0.6, -0.25); // testa
-  ctx.lineTo(0.86, -0.17); // focinho
-  ctx.lineTo(0.85, -0.08);
-  ctx.lineTo(0.58, -0.04); // queixo
-  ctx.quadraticCurveTo(0.42, 0, 0.36, 0.06); // juba do pescoço
-  ctx.quadraticCurveTo(0.2, 0.2, 0.02, 0.26);
-  ctx.closePath();
-  ctx.fill();
+  const fill = (points: Pt[]) => {
+    ctx.beginPath();
+    for (const p of points) ctx.lineTo(...p);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const ball = (x: number, y: number, rx: number, ry: number) => {
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+    ctx.fill();
+  };
+  const flap = 0.05 * Math.sin(a + 1);
+  if (nico) {
+    ctx.scale(1.3, 1.3); // cabeça grande para o corpo
+    fill([[-0.24, -0.1], [0.06, -0.5], [0.44, -0.2], [0.12, 0.2]]); // pescoço e peito peludo
+    ball(0.3, -0.42, 0.29, 0.26);
+    ball(0.56, -0.33, 0.15, 0.1); // focinho
+    patch(true);
+    ball(0.28, -0.4, 0.22, 0.17); // mancha em volta do olho
+    fill([[0.04, -0.46], [-0.16, -0.98 + flap], [0.02, -1.0 + flap], [0.28, -0.62]]); // orelhas
+    fill([[0.28, -0.6], [0.36, -1.04 + flap], [0.52, -0.98 + flap], [0.5, -0.56]]);
+    ctx.globalCompositeOperation = "destination-out";
+    ball(0.4, -0.42, 0.075, 0.075); // olho: um furo na silhueta
+    ctx.globalCompositeOperation = "source-over";
+  } else {
+    fill([[-0.2, -0.12], [0.2, -0.42], [0.46, -0.16], [0.02, 0.26]]);
+    ball(0.38, -0.32, 0.22, 0.19);
+    fill([[0.5, -0.42], [0.84, -0.33], [0.86, -0.18], [0.5, -0.13]]); // focinho
+    fill([[0.34, -0.5], [0.08, -0.62 + flap], [-0.12, -0.46 + flap * 2], [-0.02, -0.34 + flap], [0.28, -0.34]]); // orelha
+  }
   ctx.restore();
 
   hind(0);
@@ -174,7 +220,7 @@ function glyph(total: number, top: number, bottom: number, left: number, right: 
 }
 
 /**
- * Cena das telas de entrada: a matilha correndo à noite, em ASCII. Cada lobo é
+ * Cena das telas de entrada: a matilha correndo à noite, em ASCII. Cada cachorro é
  * desenhado de verdade (galope com articulações) num canvas pequeno e convertido
  * em caracteres; o chão e os morros passam por trás. A lua e as estrelas ficam
  * paradas. Em `prefers-reduced-motion`, desenha um quadro só.
@@ -202,14 +248,14 @@ export function PackScene({ className }: { className?: string }) {
     function readTheme() {
       const css = getComputedStyle(canvas!);
       const text = css.color;
-      const brand = css.getPropertyValue("--primary").trim();
       paint = {
         [INK.sky]: { color: text, alpha: 0.4 },
         [INK.hills]: { color: text, alpha: 0.17 },
         [INK.ground]: { color: text, alpha: 0.32 },
         [INK.far]: { color: text, alpha: 0.42 },
-        [INK.near]: { color: text, alpha: 0.82 },
-        [INK.leader]: { color: brand, alpha: 1 },
+        [INK.near]: { color: text, alpha: 0.62 },
+        [INK.nico]: { color: css.getPropertyValue("--nico-coat").trim(), alpha: 1 },
+        [INK.patch]: { color: css.getPropertyValue("--nico-patch").trim(), alpha: 1 },
       };
     }
 
@@ -295,16 +341,16 @@ export function PackScene({ className }: { className?: string }) {
       }
     }
 
-    function wolf(w: Wolf, time: number, unit: number, feet: number) {
+    function dog(w: Dog, time: number, unit: number, feet: number) {
       // `u` = altura do ombro em linhas de texto.
       const u = unit * w.size;
       const wide = Math.ceil((u * 3.6 * ch) / cw);
-      const tall = Math.ceil(u * 1.75);
+      const tall = Math.ceil(u * 2.7);
       const cycle = time * 1.75 * w.rate + w.phase;
       stencil.width = wide * SUB_X;
       stencil.height = tall * SUB_Y;
       sctx!.setTransform((SUB_X * ch * u) / cw, 0, 0, SUB_Y * u, stencil.width * 0.48, stencil.height * 0.95);
-      drawWolf(sctx!, cycle);
+      drawDog(sctx!, cycle, w.ink === INK.nico);
       const data = sctx!.getImageData(0, 0, stencil.width, stencil.height).data;
 
       // Ninguém corre em fila perfeita: cada um avança e recua um pouco.
@@ -320,9 +366,11 @@ export function PackScene({ className }: { className?: string }) {
           let b = 0;
           let l = 0;
           let r = 0;
+          let red = 0;
           for (let sy = 0; sy < SUB_Y; sy++)
             for (let sx = 0; sx < SUB_X; sx++) {
               const v = cell(x * SUB_X + sx, y * SUB_Y + sy);
+              red += (v * data[((y * SUB_Y + sy) * stencil.width + x * SUB_X + sx) * 4]) / 255;
               if (sy < SUB_Y / 2) t += v;
               else b += v;
               if (sx < SUB_X / 2) l += v;
@@ -330,10 +378,10 @@ export function PackScene({ className }: { className?: string }) {
             }
           const half = (SUB_X * SUB_Y) / 2;
           const total = (t + b) / (half * 2);
-          // Contorno vazio em volta: separa o lobo de quem está atrás.
+          // Contorno vazio em volta: separa o cachorro de quem está atrás.
           if (total <= 0.12) {
             if (solid(x - 1, y) || solid(x + 1, y) || solid(x - 2, y) || solid(x + 2, y) || solid(x, y - 1) || solid(x, y + 1)) put(left + x, top + y, " ", INK.none);
-          } else put(left + x, top + y, glyph(total, t / half, b / half, l / half, r / half), w.ink);
+          } else put(left + x, top + y, glyph(total, t / half, b / half, l / half, r / half), red > (t + b) / 2 ? INK.patch : w.ink);
         }
 
       // Poeira atrás das patas.
@@ -348,14 +396,14 @@ export function PackScene({ className }: { className?: string }) {
       chars.fill(" ");
       inks.fill(INK.none);
       const dist = time * 34;
-      // O lobo cabe na altura e na largura (no celular a faixa é baixa).
-      const unit = narrow ? Math.min(rows * 0.2, (cols * cw) / ch / 5.6) : Math.min(rows * 0.12, (cols * cw) / ch / 7.4);
+      // O cachorro cabe na altura e na largura (no celular a faixa é baixa).
+      const unit = narrow ? Math.min(rows * 0.165, (cols * cw) / ch / 6.2) : Math.min(rows * 0.115, (cols * cw) / ch / 7.8);
       const feet = rows - Math.max(2, rows * 0.07);
       const horizon = Math.round(feet - unit * 2.3);
       sky(time, horizon);
       hills(dist, horizon, Math.max(4, rows * 0.13));
       ground(dist, horizon);
-      for (const w of narrow ? PACK.slice(-3) : PACK) wolf(w, time, unit, feet);
+      for (const w of narrow ? PACK.slice(-3) : PACK) dog(w, time, unit, feet);
 
       const { width, height } = canvas!.getBoundingClientRect();
       ctx!.clearRect(0, 0, width, height);

@@ -1,5 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { AgentWolf } from "@/components/agent-wolf";
+import { Nico } from "@/components/nico";
 import { cn } from "@/lib/utils";
 
 export function initials(name: string) {
@@ -29,7 +29,7 @@ export function UserAvatar({
 }
 
 /**
- * Avatar do agente: o lobinho na cor dele, que é a identidade nas conversas (o nome
+ * Avatar do agente: o Nico com as manchas na cor dele, que é a identidade nas conversas (o nome
  * vem sempre ao lado). A cor vem do banco (hex), por isso o estilo inline.
  */
 export function AgentAvatar({
@@ -47,7 +47,7 @@ export function AgentAvatar({
         className="rounded-md"
         style={{ backgroundColor: color, backgroundImage: "linear-gradient(to bottom, rgb(255 255 255 / 0.18), rgb(0 0 0 / 0.12))" }}
       >
-        <AgentWolf color={color} className="size-full" />
+        <Nico color={color} className="size-full" />
       </AvatarFallback>
     </Avatar>
   );

@@ -1,29 +1,16 @@
+import { Nico } from "@/components/nico";
 import { PackScene } from "@/components/pack-scene";
 import { cn } from "@/lib/utils";
 
 export const APP_NAME = "Matilha";
 export const APP_SLOGAN = "Ninguém caça sozinho.";
 
-/** Cabeça de lobo em pixel art: metade esquerda, a direita é o espelho ("#" = aceso). Igual a `app/icon.svg`. */
-const WOLF = ["#.....", "##....", "###..#", "######", "######", "#..###", "##.###", "######", ".#####", "..###.", "...##.", "....##"];
-const WOLF_PATH = WOLF.map((half, y) =>
-  [...half, ...[...half].reverse()].map((c, x) => (c === "#" ? `M${x} ${y}h1v1h-1z` : "")).join("")
-).join("");
-
-export function WolfMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 12 12" className={className} shapeRendering="crispEdges" aria-hidden="true">
-      <path d={WOLF_PATH} fill="currentColor" />
-    </svg>
-  );
-}
-
 /** Marca usada nas telas de entrada (login, convite). */
 export function Brand({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-2.5 text-lg font-semibold tracking-tight", className)}>
-      <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-        <WolfMark className="size-5" />
+      <div className="flex size-10 items-center justify-center rounded-md bg-primary">
+        <Nico className="size-full" />
       </div>
       {APP_NAME}
     </div>

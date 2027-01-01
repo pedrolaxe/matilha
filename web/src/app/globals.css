@@ -55,6 +55,9 @@
 }
 
 :root {
+  /* Pelo e manchas do Nico na cena do login */
+  --nico-coat: #8f7f70;
+  --nico-patch: #b4622a;
   /*
    * Claro: papel quente. Moldura bege (barra lateral), conteúdo num painel
    * quase branco por cima, texto e botões em preto suave; cor só nos agentes,
@@ -101,6 +104,9 @@
 }
 
 .dark {
+  /* Pelo e manchas do Nico na cena do login */
+  --nico-coat: #ffffff;
+  --nico-patch: #e39a55;
   /*
    * Escuro (padrão): preto quente em camadas (barra lateral mais escura que o
    * conteúdo, cartões um degrau acima), texto branco e cinza claro, destaque
