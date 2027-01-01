@@ -185,7 +185,7 @@ describe('Integrações e tarefas (e2e)', () => {
     prisma = app.get(PrismaService);
     http = request(app.getHttpServer());
 
-    const emails = { pedro: process.env.SEED_ADMIN_EMAIL!, ana: 'ana.po@agent-central.local' };
+    const emails = { pedro: process.env.SEED_ADMIN_EMAIL!, ana: 'ana.po@agent-central.local', bruno: 'bruno.dev@agent-central.local' };
     for (const [who, email] of Object.entries(emails)) {
       const res = await http.post('/api/auth/login').send({ email, password: PASSWORD }).expect(200);
       tokens[who] = res.body.accessToken;
@@ -461,9 +461,21 @@ describe('Integrações e tarefas (e2e)', () => {
     expect(message.content).toBe(`<@agent:${ids.qa}> confere depois`);
     expect(message.approvals[0].preview).toBe('Revisado');
     const id = message.approvals[0].id;
+    // Início: a pendência é de quem pode decidir; a resposta, de quem lê o canal.
+    const pendingFor = async (who: 'pedro' | 'ana' | 'bruno') => {
+      const { body } = await as(who).get('/home').expect(200);
+      return {
+        approval: body.approvals.some((a: { approval: { id: string } }) => a.approval.id === id),
+        reply: body.replies.some((r: { messageId: string }) => r.messageId === message.id),
+      };
+    };
+    expect(await pendingFor('pedro')).toEqual({ approval: true, reply: true });
+    expect(await pendingFor('ana')).toEqual({ approval: false, reply: true });
+    expect(await pendingFor('bruno')).toEqual({ approval: false, reply: false });
     await as('ana').post(`/approvals/${id}/approve`).expect(403); // Ana não é admin nem chamou o agente
     const dto = await as('pedro').post(`/approvals/${id}/reject`).expect(200);
     expect(dto.body.approvals[0]).toMatchObject({ status: 'REJECTED', decidedById: ids.pedro });
+    expect((await pendingFor('pedro')).approval).toBe(false);
     expect(jiraCalls.some((c) => c.path.endsWith('/comment'))).toBe(false);
     await sleep(300);
     // Recusada: a cadeia para aqui, o @qa-ia não é chamado e o agente não volta.

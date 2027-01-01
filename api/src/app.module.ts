@@ -17,6 +17,7 @@ import { MessagesModule } from './messages/messages.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
+import { HomeModule } from './home/home.module.js';
 import { SearchModule } from './search/search.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 import { MessageHooksModule } from './messages/message-hooks.module.js';
@@ -66,6 +67,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     MessagesModule,
     TasksModule,
     SearchModule,
+    HomeModule,
   ],
   controllers: [AppController],
 })

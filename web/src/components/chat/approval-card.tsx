@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { useTenantApi, useWorkspace } from "@/components/workspace/workspace-context";
-import { upsertMessage } from "@/lib/chat-cache";
+import { chatKeys, upsertMessage } from "@/lib/chat-cache";
 import type { ChatMessage, ToolApproval } from "@/lib/types";
 import { useDirectory } from "./directory";
 
@@ -32,7 +32,10 @@ export function ApprovalCard({ approval }: { approval: ToolApproval }) {
 
   const decide = useMutation({
     mutationFn: (action: "approve" | "reject") => call<ChatMessage>(`/approvals/${approval.id}/${action}`, { method: "POST" }),
-    onSuccess: (message) => upsertMessage(queryClient, slug, message),
+    onSuccess: (message) => {
+      upsertMessage(queryClient, slug, message);
+      return queryClient.invalidateQueries({ queryKey: chatKeys.home(slug) });
+    },
     onError: (e) => toast.error(e.message),
   });
 

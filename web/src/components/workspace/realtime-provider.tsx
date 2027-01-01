@@ -82,7 +82,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         [message.channelId]: (t[message.channelId] ?? []).filter((e) => e.userId !== message.user?.id),
       }));
     });
-    socket.on("message.updated", (message: ChatMessage) => upsertMessage(queryClient, slug, message));
+    // Resposta que terminou ou ação decidida: atualiza a home, se estiver aberta.
+    const refreshHome = debounce(() => queryClient.invalidateQueries({ queryKey: chatKeys.home(slug) }), 300);
+    socket.on("message.updated", (message: ChatMessage) => {
+      upsertMessage(queryClient, slug, message);
+      if (message.agent && message.status !== "STREAMING") refreshHome();
+    });
     socket.on(
       "message.delta",
       (payload: { id: string; channelId: string; parentId: string | null; content: string; activity: string | null }) =>

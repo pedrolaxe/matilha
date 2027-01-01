@@ -375,6 +375,25 @@ export interface SearchResults {
   messages: SearchMessageHit[];
 }
 
+/** Onde está uma resposta de agente (GET /home). */
+export interface HomeMessage {
+  messageId: string;
+  channelId: string;
+  parentId: string | null;
+  createdAt: string;
+  agent: ChatMessage["agent"];
+  channel: { name: string | null; kind: ChannelDetail["kind"]; agentId: string | null };
+}
+
+export type HomeReply = HomeMessage & { excerpt: string };
+
+export interface HomeSummary {
+  /** Todas as pendentes; a lista traz só as mais novas. */
+  approvalCount: number;
+  approvals: { approval: ToolApproval; message: HomeMessage }[];
+  replies: HomeReply[];
+}
+
 export type NotifyLevel = "ALL" | "MENTIONS" | "NONE";
 
 export interface AppNotification {

@@ -11,6 +11,7 @@ O sistema se chamava Agent Central. Só o nome visível mudou: o repositório, a
 - **Conversas:** canais públicos e privados, conversa 1:1 com cada agente, threads, busca nas mensagens (Ctrl+K) e notificações.
 - **Agentes:** cada um com instruções, modelo, ferramentas e uma cor, que é a do lobinho dele. Respondem quando são citados com @, chamam uns aos outros e pedem aprovação antes de mudar algo fora.
 - **Rotinas:** pedidos em dias e horários fixos, vistos e editados numa agenda semanal. Só rodam com a API e o Docker ligados.
+- **Início:** pedir algo a um agente, decidir as aprovações pendentes, ver as últimas respostas e as rotinas do dia.
 - **Uso:** tokens, custo e respostas dos agentes por mês, dia a dia, com o orçamento e a projeção do fim do mês.
 - **Gatilhos e memória:** um webhook (Sentry, Azure DevOps ou JSON) aciona um agente, e cada agente guarda fatos entre conversas.
 - **Avaliações:** respostas reais viram casos de teste, com checagens e um juiz de IA.

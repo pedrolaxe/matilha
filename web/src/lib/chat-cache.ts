@@ -8,6 +8,7 @@ export const chatKeys = {
   messages: (slug: string, channelId: string) => ["tenant", slug, "messages", channelId] as const,
   thread: (slug: string, parentId: string) => ["tenant", slug, "thread", parentId] as const,
   threads: (slug: string) => ["tenant", slug, "threads"] as const,
+  home: (slug: string) => ["tenant", slug, "home"] as const,
   mentions: (slug: string) => ["tenant", slug, "mentions"] as const,
 };
 
