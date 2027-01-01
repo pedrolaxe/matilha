@@ -71,7 +71,8 @@ function openLog() {
 
 // ───────────── Servidores ─────────────
 
-function launch(name, entry, env) {
+/** Liga a API ou o front e espera o próprio processo avisar que abriu a porta. */
+function launch(name, entry, port, env) {
   const child = utilityProcess.fork(join(SERVER, 'api/desktop/start.mjs'), [join(SERVER, entry)], {
     cwd: HOME,
     env,
@@ -86,6 +87,11 @@ function launch(name, entry, env) {
     children.delete(name);
     log.write(`${new Date().toISOString()} ${name} saiu (${code})\n`);
     if (!quitting) fail(new Error(`A parte "${name}" da Matilha parou de repente.`));
+  });
+  return new Promise((done) => {
+    child.on('message', (message) => {
+      if (message?.listening === port) done();
+    });
   });
 }
 
@@ -285,9 +291,10 @@ async function boot() {
   const setup = missing && runSetup(missing, (input) => database.configure(env.DATABASE_URL, input));
   const login = await setup?.configured;
 
-  launch('api', 'api/dist/main.js', env);
-  launch('web', 'web/server.js', { ...env, PORT: String(WEB_PORT), HOSTNAME: '127.0.0.1' });
-  await Promise.all([waitFor(`http://127.0.0.1:${API_PORT}/api/home`), waitFor(`http://127.0.0.1:${WEB_PORT}/login`)]);
+  await Promise.all([
+    launch('api', 'api/dist/main.js', API_PORT, env).then(() => waitFor(`${API_URL}/home`)),
+    launch('web', 'web/server.js', WEB_PORT, { ...env, PORT: String(WEB_PORT), HOSTNAME: '127.0.0.1' }).then(() => waitFor(`${WEB_ORIGIN}/login`)),
+  ]);
   if (login) await signIn(login);
   await setup?.finished;
   if (quitting) return;

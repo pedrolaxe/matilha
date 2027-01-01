@@ -92,14 +92,16 @@ As filas dos agentes e os horários das rotinas ficam no Postgres, e cache, limi
 
 ## App para Windows (em teste)
 
-Para gerar o instalador, com as dependências da raiz já instaladas:
+Baixe o `Matilha-Setup-<versão>.exe` da [última release](https://github.com/pedrolaxe/matilha/releases/latest). Para gerar o instalador na sua máquina, com as dependências da raiz já instaladas:
 
 ```powershell
 pnpm --dir desktop install
 pnpm --dir desktop dist
 ```
 
-O `desktop/dist/Matilha-Setup-<versão>.exe` instala só para o seu usuário, em `%LOCALAPPDATA%\Programs\matilha`, sem pedir administrador. Ele ainda não é assinado, então o Windows pode mostrar o aviso do SmartScreen.
+Ele sai em `desktop/dist`. Cada tag `v*` enviada ao GitHub monta o instalador e o publica na release dela (`.github/workflows/release.yml`), com as notas do CHANGELOG.
+
+O instalador vale só para o seu usuário, em `%LOCALAPPDATA%\Programs\matilha`, sem pedir administrador. Ele ainda não é assinado, então o Windows pode mostrar o aviso do SmartScreen.
 
 - Na primeira vez, um assistente cria a conta de super admin e a empresa, e já entra. Não há como recuperar essa senha: guarde-a.
 - Fechar a janela deixa a Matilha ligada no ícone perto do relógio, para as rotinas continuarem. Para desligar, clique nele com o botão direito → Sair.

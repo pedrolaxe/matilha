@@ -5,6 +5,12 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.2.2] - 2027-01-01
+
+### Segurança
+
+- O app do Windows só envia o login depois de confirmar que a API é dele, e não outro programa na mesma porta
+
 ## [0.2.1] - 2027-01-01
 
 ### Corrigido

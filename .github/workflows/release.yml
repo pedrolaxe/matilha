@@ -1,0 +1,63 @@
+# A cada tag de versão, monta o instalador do Windows e o publica na release da tag.
+# Para refazer à mão: Actions → Release → Run workflow, com a tag.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag que já existe (ex. v0.2.2)
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # criar a release e anexar o instalador
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      # O Prisma exige a variável para gerar o cliente; nada se conecta a ela.
+      DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Conferir a versão e separar as notas
+        run: node scripts/release-notes.mjs "$TAG" > "$RUNNER_TEMP/notas.md"
+      - name: Instalar as dependências
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+          pnpm --dir desktop install --frozen-lockfile
+      - name: Testes da API
+        run: pnpm --filter api test
+      - name: Montar o instalador
+        run: pnpm --dir desktop dist
+      - name: Publicar na release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="desktop/dist/Matilha-Setup-${TAG#v}.exe"
+          (cd desktop/dist && sha256sum "$(basename "$file")") > "$file.sha256"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$file" "$file.sha256" --clobber
+          else
+            gh release create "$TAG" "$file" "$file.sha256" --verify-tag --title "Matilha ${TAG#v}" --notes-file "$RUNNER_TEMP/notas.md"
+          fi
