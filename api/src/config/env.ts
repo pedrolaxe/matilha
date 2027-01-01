@@ -28,8 +28,8 @@ export const envSchema = z.object({
   // Base fixa da API do Sentry (só o e2e usa, com um Sentry falso). Vazio = sai da região configurada.
   SENTRY_URL: z.string().url().optional(),
   HARNESS_PLANS_DIR: z.string().optional(),
-  // Pasta do que fica fora do banco: Postgres embutido e a cópia feita antes de importar. Vazio = ~/.matilha.
-  MATILHA_HOME: z.string().optional(),
+  // Pasta dos backups (a API guarda nela a cópia feita antes de importar). Vazio = %APPDATA%\Matilha\db.
+  BACKUP_DIR: z.string().optional(),
   // Ao subir, alinhar o agendador com as rotinas do banco. O e2e desliga: usa o mesmo banco e não pode agendar as rotinas reais.
   ROUTINES_SYNC_ON_BOOT: z.enum(['true', 'false']).default('true'),
   // Empresas (slugs, separados por vírgula) que podem usar essa pasta. Vazio = nenhuma: a pasta é de uma pessoa.

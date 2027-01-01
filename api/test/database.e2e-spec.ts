@@ -48,7 +48,7 @@ describe('Banco de dados: exportar e importar (e2e)', { timeout: 30_000 }, () =>
     });
 
   beforeAll(async () => {
-    process.env.MATILHA_HOME = home;
+    process.env.BACKUP_DIR = join(home, 'backups');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -60,7 +60,7 @@ describe('Banco de dados: exportar e importar (e2e)', { timeout: 30_000 }, () =>
   });
   afterAll(async () => {
     await app.close();
-    delete process.env.MATILHA_HOME;
+    delete process.env.BACKUP_DIR;
     rmSync(home, { recursive: true, force: true });
   });
 

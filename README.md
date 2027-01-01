@@ -29,7 +29,12 @@ Quem comanda a matilha é o Nico, o chihuahua mascote do projeto: pequeno no tam
 
 ## Rodar local
 
-Pré-requisitos: Windows x64, Node 22.18+ e pnpm 10. O Postgres vem junto no `pnpm install`; em Mac, Linux ou hospedagem, veja [Outro Postgres](#outro-postgres).
+| Sistema | Situação |
+|---|---|
+| Windows x64 | Pronto |
+| Mac e Linux | Em breve: falta o Postgres embutido deles |
+
+Pré-requisitos: Node 22.18+ e pnpm 10. O Postgres vem junto no `pnpm install`, e não é preciso Redis.
 
 1. Copie `api/.env.example` para `api/.env`, troque a senha na `DATABASE_URL` e preencha `JWT_SECRET`, `APP_ENCRYPTION_KEY` (64 caracteres hex) e `SEED_ADMIN_*`. Para gerar um segredo: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 2. Copie `web/.env.example` para `web/.env.local`.
@@ -54,17 +59,18 @@ pnpm dev
 | `pnpm db:up` / `db:down` | Liga ou desliga o Postgres embutido |
 | `pnpm db:migrate` | `prisma migrate dev` (cria/aplica migrations); depois de mudar o schema, rode também `pnpm --filter api db:generate` |
 | `pnpm db:seed` | Super admin, empresa "Studio 1001", equipe fictícia, 4 agentes e canais |
-| `pnpm db:backup` | Backup do banco em `P:\Backups\agent-central` (guarda os 30 mais recentes) |
+| `pnpm db:backup` | Backup do banco em `%APPDATA%\Matilha\db` (guarda os 30 mais recentes) |
 | `pnpm db:restore` | Restaura um backup num banco à parte; com `--aplicar`, ele vira o banco da central |
 | `pnpm db:studio` | Prisma Studio |
 | `pnpm lint` / `typecheck` / `build` | Em todos os pacotes |
 
 ## Backup e restauração
 
-- O backup roda todo dia às 13h pela tarefa "Agent Central - backup do banco" do Agendador do Windows (ou quando o PC ligar, se estava desligado). Liga o banco se for preciso. O resultado fica em `backup.log`, na pasta dos backups. `BACKUP_DIR` e `BACKUP_KEEP` mudam a pasta e a quantidade.
+- O backup roda todo dia às 13h pela tarefa "Agent Central - backup do banco" do Agendador do Windows (ou quando o PC ligar, se estava desligado). Liga o banco se for preciso. O resultado fica em `backup.log`, na pasta dos backups. `BACKUP_DIR` (no `api/.env`) muda a pasta, e a variável de ambiente `BACKUP_KEEP`, a quantidade.
+- A pasta padrão fica no mesmo disco do banco: copie os arquivos para outro disco ou para a nuvem de vez em quando, senão uma formatação leva os dois.
 - Guarde o `api/.env` em outro lugar seguro: sem a mesma `APP_ENCRYPTION_KEY`, o backup volta, mas as chaves e os tokens das integrações não abrem.
 - Para restaurar: pare o `pnpm dev` e rode `pnpm db:restore --aplicar`. Ele usa o backup mais recente, ou o arquivo cujo caminho você passar. O banco de antes é renomeado para `agent_central_antes_<data>`, não apagado. Em uma máquina nova, faça isso no lugar de `db:migrate` e `db:seed`.
-- **Configurações → Banco de dados** (só super admin) exporta e importa pelo navegador. Ao importar, o arquivo é conferido num banco à parte, aparece um resumo e, na confirmação, os dados são trocados de uma vez; o que havia antes fica em `~/.matilha/backups` (os 10 últimos). O arquivo tem as conversas de todas as empresas: trate como segredo.
+- **Configurações → Banco de dados** (só super admin) exporta e importa pelo navegador. Ao importar, o arquivo é conferido num banco à parte, aparece um resumo e, na confirmação, os dados são trocados de uma vez; o que havia antes fica na pasta dos backups, como `antes-de-importar-<data>` (os 10 últimos). O arquivo tem as conversas de todas as empresas: trate como segredo.
 - Filas e sessões abertas não entram no backup: depois de restaurar ou importar, todos entram de novo. As rotinas voltam ao agendador sozinhas.
 
 ## Postgres embutido
@@ -73,7 +79,7 @@ O `pnpm dev` cria o banco na primeira vez, liga antes da API e desliga alguns se
 
 ### Outro Postgres
 
-O embutido só está configurado para Windows x64. Nos outros casos, use um Postgres 17 seu: no `api/.env`, `LOCAL_POSTGRES=false` e a `DATABASE_URL` dele. O usuário precisa criar papéis (as migrações criam o `ac_tenant`) e, para importar um backup, ser superusuário.
+Para hospedar, ou se preferir o seu, use um Postgres 17 próprio: no `api/.env`, `LOCAL_POSTGRES=false` e a `DATABASE_URL` dele. O usuário precisa criar papéis (as migrações criam o `ac_tenant`) e, para importar um backup, ser superusuário.
 
 ## Filas e Redis (opcional)
 

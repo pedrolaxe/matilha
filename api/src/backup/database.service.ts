@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -12,7 +12,7 @@ import { AutomationService } from '../agents/automation/automation.service.js';
 import { EvalRunnerProcessor } from '../agents/evals/evals.service.js';
 import type { Env } from '../config/env.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
-import { createFromFile, dropDatabase, DumpError, exportDatabase, keyIdOf, replaceData, withClient, withDatabase } from './database-dump.js';
+import { createFromFile, defaultBackupDir, dropDatabase, DumpError, exportDatabase, keyIdOf, replaceData, withClient, withDatabase } from './database-dump.js';
 
 const MAX_BYTES = 1024 ** 3;
 const KEEP_SAFETY = 10;
@@ -55,7 +55,7 @@ export class DatabaseService implements OnModuleDestroy {
   ) {
     this.url = config.get('DATABASE_URL', { infer: true });
     this.keyId = keyIdOf(config.get('APP_ENCRYPTION_KEY', { infer: true }));
-    this.safetyDir = join(config.get('MATILHA_HOME', { infer: true }) ?? join(homedir(), '.matilha'), 'backups');
+    this.safetyDir = config.get('BACKUP_DIR', { infer: true }) || defaultBackupDir();
   }
 
   async onModuleDestroy() {

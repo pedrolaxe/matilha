@@ -32,7 +32,7 @@ function target() {
 
 async function binaries() {
   if (process.platform === 'win32' && process.arch === 'x64') return import('@embedded-postgres/windows-x64');
-  throw new Error('o Postgres embutido só está configurado para Windows x64; nesta máquina, use um Postgres seu: LOCAL_POSTGRES=false e a DATABASE_URL dele no api/.env');
+  throw new Error('o Postgres embutido ainda só existe para Windows x64 (Mac e Linux: em breve); por enquanto, use um Postgres seu: LOCAL_POSTGRES=false e a DATABASE_URL dele no api/.env');
 }
 
 async function connect(database) {

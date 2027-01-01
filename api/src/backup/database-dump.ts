@@ -4,6 +4,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createReadStream, createWriteStream, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
@@ -22,6 +23,9 @@ const NEVER = [MIGRATIONS_TABLE, 'Job', 'JobSchedule', SESSIONS];
 export const LIMITS = { totalChars: 8 * 1024 ** 3, lineChars: 64 * 1024 ** 2 };
 /** Vale de src/ e de dist/. */
 export const MIGRATIONS_DIR = join(import.meta.dirname, '../../prisma/migrations');
+
+/** Onde ficam os backups quando BACKUP_DIR não diz outra pasta: %APPDATA%\Matilha\db. */
+export const defaultBackupDir = () => (process.env.APPDATA ? join(process.env.APPDATA, 'Matilha', 'db') : join(homedir(), '.matilha', 'db'));
 
 export interface TableInfo {
   columns: string[];
