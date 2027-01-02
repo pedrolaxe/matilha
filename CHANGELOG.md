@@ -5,6 +5,8 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
 ### Adicionado
 
 - Trazer uma empresa do Matilha Pro de volta para o computador, com tudo o que foi feito na nuvem, em Empresas na nuvem. O dono gera o código de volta na nuvem, em Configurações → Nuvem
@@ -13,6 +15,7 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 ### Alterado
 
 - Em Empresas na nuvem, "Voltar a usar aqui" agora se chama "Usar a cópia antiga"
+- Ao levar ou trazer uma empresa, os pedidos de aprovação em aberto chegam encerrados: é preciso pedir de novo ao agente
 
 ## [0.5.0] - 2027-01-01
 
