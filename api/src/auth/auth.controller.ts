@@ -45,7 +45,7 @@ const acceptSchema = z.object({
  * Login e aceite de convite (testam senha ou token de convite): limite menor, por IP. Lido em tempo
  * de execução porque o e2e usa um valor alto (faz vários logins por minuto).
  */
-const AUTH_THROTTLE = {
+export const AUTH_THROTTLE = {
   default: { ttl: 60_000, limit: () => Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? 20) },
 };
 

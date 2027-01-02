@@ -26,6 +26,7 @@ export default defineConfig({
       JIRA_GATEWAY_URL: 'http://127.0.0.1:4198',
       AZURE_DEVOPS_URL: 'http://127.0.0.1:4197',
       SENTRY_URL: 'http://127.0.0.1:4196',
+      CLOUD_URL: 'http://127.0.0.1:4195',
       ROUTINES_SYNC_ON_BOOT: 'false',
       // Nunca a pasta de planos de verdade (o .env de dev aponta para ~/.claude/harness/plans).
       HARNESS_PLANS_DIR: join(tmpdir(), 'ac-e2e-harness-plans'),

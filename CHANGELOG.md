@@ -5,6 +5,19 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Adicionado
+
+- Configurações → Pro: com um código de ativação, leva uma empresa deste computador para a nuvem, e cada pessoa recebe um link para entrar
+- Página "Empresas na nuvem", no painel do super admin: abrir, gerar os links de entrada de novo ou voltar a usar a cópia deste computador
+- O app do Windows abre a empresa da nuvem na própria janela; o ícone perto do relógio troca entre a nuvem e este computador
+
+### Corrigido
+
+- Empresa suspensa não roda mais rotinas nem aceita webhooks
+- Uma rotina com horário inválido não impede mais as outras de entrar na agenda
+
 ## [0.2.3] - 2027-01-01
 
 ### Adicionado

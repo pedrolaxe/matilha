@@ -19,6 +19,7 @@ import { LlmModule } from './llm/llm.module.js';
 import { IntegrationsModule } from './integrations/integrations.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { BackupModule } from './backup/backup.module.js';
+import { ProModule } from './pro/pro.module.js';
 import { HomeModule } from './home/home.module.js';
 import { SearchModule } from './search/search.module.js';
 import { RateLimitModule } from './rate-limit/rate-limit.module.js';
@@ -57,6 +58,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     SearchModule,
     HomeModule,
     BackupModule,
+    ProModule,
   ],
   controllers: [AppController],
 })

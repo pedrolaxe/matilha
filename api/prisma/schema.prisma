@@ -64,6 +64,19 @@ model Tenant {
   tasks                 Task[]
   approvals             ToolApproval[]
   notifications         Notification[]
+  cloudLink             CloudLink?
+}
+
+/// Empresa que foi para a nuvem: aqui ela fica suspensa, como estava. Só a plataforma lê.
+model CloudLink {
+  tenantId       String    @id @db.Uuid
+  /// Endereço dela na nuvem; null = enviada, mas sem a confirmação de que chegou.
+  slug           String?
+  /// Prova de que o envio saiu daqui (cifrada): com ela, a nuvem dá links de entrada novos.
+  transferKeyEnc String
+  createdAt      DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 model User {

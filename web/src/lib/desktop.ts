@@ -6,6 +6,8 @@ export type DesktopInfo = { version: string; autostart: { supported: boolean; en
 type DesktopBridge = {
   getInfo: () => Promise<DesktopInfo>;
   setAutostart: (enabled: boolean) => Promise<DesktopInfo>;
+  /** Passa a janela para a empresa na nuvem; para voltar, o menu do ícone perto do relógio. */
+  openCloud: (url: string) => Promise<void>;
 };
 
 declare global {

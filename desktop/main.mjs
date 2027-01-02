@@ -2,18 +2,20 @@
 // Fechar a janela deixa tudo ligado na bandeja, senão as rotinas dos agentes parariam.
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { backupToday } from './backup.mjs';
-import { API_PORT, API_URL, PG_PORT, WEB_ORIGIN, WEB_PORT } from './ports.mjs';
+import { API_PORT, API_URL, CLOUD_ORIGIN, PG_PORT, WEB_ORIGIN, WEB_PORT } from './ports.mjs';
 
 const SERVER = app.isPackaged ? join(process.resourcesPath, 'server.asar') : join(import.meta.dirname, 'build/server');
 const HOME = process.env.MATILHA_APP_HOME || join(homedir(), '.matilha', 'app');
 const SETUP = join(import.meta.dirname, 'setup.html');
 const ICON = join(import.meta.dirname, 'assets/icon.png');
+/** Existe quando a janela deve abrir na nuvem. */
+const USE_CLOUD = join(HOME, 'usar-nuvem');
 const HIDDEN = '--hidden';
 const LOG_BYTES = 5 * 1024 * 1024;
 const START_MS = 90_000;
@@ -64,6 +66,7 @@ function serverEnv(config) {
     API_PORT: String(API_PORT),
     API_HOST: '127.0.0.1',
     WEB_ORIGIN,
+    CLOUD_URL: CLOUD_ORIGIN,
     ...(config.harness && { HARNESS_PLANS_DIR: config.harness.plansDir, HARNESS_TENANTS: config.harness.tenants }),
   };
 }
@@ -178,7 +181,9 @@ function show() {
       return { action: 'deny' };
     });
     window.webContents.on('will-navigate', (event, url) => {
-      if (new URL(url).origin === WEB_ORIGIN) return;
+      // Cada uma só navega dentro de si: a página da nuvem não leva à deste computador, nem o contrário.
+      const { origin } = new URL(url);
+      if ([WEB_ORIGIN, CLOUD_ORIGIN].includes(origin) && origin === new URL(window.webContents.getURL()).origin) return;
       event.preventDefault();
       openOutside(url);
     });
@@ -204,7 +209,35 @@ function open(target) {
   page = target;
   if (!window) return;
   const loading = target.url ? window.loadURL(target.url) : window.loadFile(target.file, { hash: target.hash });
-  loading.catch((error) => log?.write(`janela: ${error.message}\n`)); // navegação trocada no meio também cai aqui
+  loading.catch((error) => {
+    log?.write(`janela: ${error.message}\n`); // navegação trocada no meio também cai aqui
+    if (error.code !== 'ERR_ABORTED' && target === page && target.url?.startsWith(`${CLOUD_ORIGIN}/`)) void cloudFailed(target);
+  });
+}
+
+// ───────────── Nuvem ─────────────
+
+/** Troca a janela entre a empresa na nuvem e a deste computador, e lembra da escolha. */
+function useCloud(on, url = `${CLOUD_ORIGIN}/`) {
+  if (on) writeFileSync(USE_CLOUD, '');
+  else rmSync(USE_CLOUD, { force: true });
+  updateTray();
+  open({ url: on ? url : WEB_ORIGIN });
+}
+
+async function cloudFailed(target) {
+  if (!window || quitting) return;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning',
+    title: 'Matilha',
+    message: 'Não deu para abrir a nuvem',
+    detail: 'Confira a internet e tente de novo.',
+    buttons: ['Tentar de novo', 'Usar a deste computador'],
+    cancelId: 0,
+  });
+  if (target !== page || quitting) return;
+  if (response === 1) useCloud(false);
+  else open({ ...target });
 }
 
 /** Uma vez só: avisa que fechar não desliga. */
@@ -218,14 +251,21 @@ function hintTray() {
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: 'best' }));
   tray.setToolTip('Matilha');
+  updateTray();
+  tray.on('click', show);
+}
+
+function updateTray() {
+  const cloud = existsSync(USE_CLOUD);
+  const change = { label: cloud ? 'Usar a Matilha deste computador' : 'Usar a Matilha da nuvem', enabled: ready, click: () => (useCloud(!cloud), show()) };
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir a Matilha', click: show },
+      change,
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() },
     ]),
   );
-  tray.on('click', show);
 }
 
 // ───────────── Chamadas das páginas ─────────────
@@ -249,6 +289,11 @@ function setAutostart(enabled) {
 ipcMain.handle('app:info', (event) => {
   if (!fromWeb(event)) throw new Error('página não permitida');
   return info();
+});
+ipcMain.handle('cloud:open', (event, url) => {
+  if (!fromWeb(event)) throw new Error('página não permitida');
+  if (typeof url !== 'string' || new URL(url).origin !== CLOUD_ORIGIN) throw new Error('endereço não permitido');
+  useCloud(true, url);
 });
 ipcMain.handle('autostart:set', (event, enabled) => {
   if (!fromWeb(event)) throw new Error('página não permitida');
@@ -312,7 +357,7 @@ async function boot() {
   openLog();
   // A página só pede notificação e copiar texto.
   const allowed = new Set(['notifications', 'clipboard-sanitized-write']);
-  session.defaultSession.setPermissionRequestHandler((contents, permission, done) => done(allowed.has(permission) && contents.getURL().startsWith(`${WEB_ORIGIN}/`)));
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done) => done(allowed.has(permission) && [WEB_ORIGIN, CLOUD_ORIGIN].some((origin) => contents.getURL().startsWith(`${origin}/`))));
   createTray();
   if (!process.argv.includes(HIDDEN)) show();
 
@@ -333,7 +378,7 @@ async function boot() {
   if (quitting) return;
   ready = true;
   log.write(`${new Date().toISOString()} no ar: ${WEB_ORIGIN} e ${API_URL}\n`);
-  open({ url: WEB_ORIGIN });
+  useCloud(existsSync(USE_CLOUD));
   void keepBackups(env).catch((error) => log.write(`backup: ${error.stack}\n`));
 }
 

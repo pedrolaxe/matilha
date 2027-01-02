@@ -55,7 +55,7 @@ export function withDatabase(url: string, database: string) {
   return u.toString();
 }
 
-const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+export const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 export async function withClient<T>(url: string, run: (db: pg.Client) => Promise<T>): Promise<T> {
   const db = new pg.Client({ connectionString: url });
@@ -72,7 +72,7 @@ export async function withClient<T>(url: string, run: (db: pg.Client) => Promise
 }
 
 /** Tabelas do app com as colunas que se gravam (sem as geradas) e o tipo de cada uma. */
-async function schemaOf(db: pg.Client) {
+export async function schemaOf(db: pg.Client) {
   const { rows } = await db.query<{ table: string; column: string; type: string }>(`
     select c.relname as "table", a.attname as "column", format_type(a.atttypid, a.atttypmod) as "type"
     from pg_class c join pg_attribute a on a.attrelid = c.oid
@@ -154,7 +154,7 @@ export async function exportDatabase(url: string, file: string, options: { keyId
   });
 }
 
-async function* linesOf(file: string) {
+export async function* linesOf(file: string, limits = LIMITS) {
   const source = createReadStream(file);
   const gunzip = createGunzip();
   source.on('error', (e) => gunzip.destroy(e));
@@ -164,7 +164,7 @@ async function* linesOf(file: string) {
   try {
     for await (const chunk of gunzip as AsyncIterable<string>) {
       total += chunk.length;
-      if (total > LIMITS.totalChars || rest.length + chunk.length > LIMITS.lineChars) throw new DumpError('O conteúdo do arquivo é grande demais.');
+      if (total > limits.totalChars || rest.length + chunk.length > limits.lineChars) throw new DumpError('O conteúdo do arquivo é grande demais.');
       const parts = (rest + chunk).split('\n');
       rest = parts.pop()!;
       yield* parts;

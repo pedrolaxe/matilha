@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { MemberRole, TenantStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -33,6 +33,7 @@ const tenantSelect = {
   slug: true,
   status: true,
   createdAt: true,
+  cloudLink: { select: { slug: true } },
   _count: { select: { memberships: { where: { status: 'ACTIVE' } }, agents: true } },
 } as const;
 
@@ -62,6 +63,10 @@ export class AdminController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body({ schema: updateTenantSchema }) body: z.infer<typeof updateTenantSchema>,
   ) {
+    // Reativar por aqui deixaria a empresa funcionando nos dois lugares.
+    if (body.status === 'ACTIVE' && (await this.prisma.cloudLink.count({ where: { tenantId: id } }))) {
+      throw new ConflictException('Esta empresa está na nuvem. Use "Voltar a usar aqui".');
+    }
     const tenant = await this.prisma.tenant.update({ where: { id }, data: body, select: tenantSelect });
     if (tenant.status === 'SUSPENDED') this.realtime.disconnectTenant(id);
     return tenant;

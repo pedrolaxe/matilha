@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SettingsIcon } from "lucide-react";
 import { useDesktop } from "@/lib/desktop";
+import { IS_CLOUD } from "@/lib/pro";
 import { cn } from "@/lib/utils";
 import { PageBody, PageHeader } from "./page-header";
 import { useWorkspace } from "./workspace-context";
@@ -12,8 +13,9 @@ const TABS = [
   { path: "usuarios", label: "Usuários" },
   { path: "openrouter", label: "OpenRouter" },
   { path: "contexto", label: "Contexto da empresa" },
-  // Todas as empresas de uma vez: só o super admin.
-  { path: "banco", label: "Banco de dados", superAdmin: true },
+  // Cuidam da instalação inteira: só o super admin, e só no computador dele.
+  { path: "banco", label: "Banco de dados", superAdmin: true, local: true },
+  { path: "pro", label: "Pro", superAdmin: true, local: true },
   // Só dentro do app do Windows.
   { path: "aplicativo", label: "Aplicativo", desktop: true },
 ];
@@ -27,7 +29,7 @@ export function SettingsPage({ actions, children }: { actions?: React.ReactNode;
     <>
       <PageHeader title="Configurações" icon={<SettingsIcon />} actions={actions} />
       <nav aria-label="Configurações" className="flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b px-4 md:px-6">
-        {TABS.filter((tab) => (me.user.isSuperAdmin || !tab.superAdmin) && (desktop || !tab.desktop)).map((tab) => {
+        {TABS.filter((tab) => (me.user.isSuperAdmin || !tab.superAdmin) && !(IS_CLOUD && tab.local) && (desktop || !tab.desktop)).map((tab) => {
           const href = `/${slug}/configuracoes/${tab.path}`;
           const active = pathname === href;
           return (

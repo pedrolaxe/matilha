@@ -92,7 +92,10 @@ export class AutomationService implements OnApplicationBootstrap {
     try {
       const routines = await this.prisma.agentRoutine.findMany({ where: { enabled: true, agent: { isActive: true } } });
       const keep = new Set(routines.map((r) => r.id));
-      for (const r of routines) await this.schedule(r);
+      for (const r of routines) {
+        // Uma rotina com horário inválido não pode deixar as outras de fora.
+        await this.schedule(r).catch((e: Error) => this.logger.warn(`rotina ${r.id} fora da agenda: ${e.message}`));
+      }
       for (const s of await this.jobs.schedules(ROUTINE_QUEUE)) {
         if (!keep.has(s.key)) await this.jobs.unschedule(ROUTINE_QUEUE, s.key);
       }
@@ -173,9 +176,10 @@ export class AutomationService implements OnApplicationBootstrap {
 
   /** Chamado pelo agendador no horário: rotina desligada ou apagada não roda, e sai dele. */
   async runScheduled(routineId: string) {
-    const active = await this.prisma.agentRoutine.count({ where: { id: routineId, enabled: true } });
-    if (active) await this.runRoutine(routineId);
-    else await this.jobs.unschedule(ROUTINE_QUEUE, routineId);
+    const active = await this.prisma.agentRoutine.findFirst({ where: { id: routineId, enabled: true }, select: { tenant: { select: { status: true } } } });
+    if (!active) return this.jobs.unschedule(ROUTINE_QUEUE, routineId);
+    // Empresa suspensa (ou que foi para a nuvem): não roda, mas o horário fica para quando ela voltar.
+    if (active.tenant.status === 'ACTIVE') await this.runRoutine(routineId);
   }
 
   private async runRoutine(routineId: string) {
@@ -254,9 +258,10 @@ export class AutomationService implements OnApplicationBootstrap {
 
   /** Webhook público: o token identifica o gatilho (e a empresa). */
   async fire(token: string, body: unknown) {
-    const t = await this.prisma.agentTrigger.findUnique({ where: { token } });
+    const t = await this.prisma.agentTrigger.findUnique({ where: { token }, include: { tenant: { select: { status: true } } } });
     if (!t) throw new NotFoundException('Gatilho não encontrado');
     if (!t.enabled) return { fired: false, reason: 'Gatilho desligado' };
+    if (t.tenant.status !== 'ACTIVE') return { fired: false, reason: 'Empresa suspensa' };
     const source = t.source as HookSource;
     const event = parseHook(source, body);
     if (!passesFilter(t.filter, event, body)) return { fired: false, reason: `Não contém "${t.filter}"` };

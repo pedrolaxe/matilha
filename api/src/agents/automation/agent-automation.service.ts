@@ -20,10 +20,10 @@ export class AgentAutomationService {
 
   async postAndRun(p: { tenantId: string; agentId: string; channelId: string; content: string; routineId?: string }) {
     const channel = await this.prisma.channel.findFirst({
-      where: { id: p.channelId, tenantId: p.tenantId, archivedAt: null },
+      where: { id: p.channelId, tenantId: p.tenantId, archivedAt: null, tenant: { status: 'ACTIVE' } },
       select: { id: true, kind: true },
     });
-    if (!channel) throw new Error('O canal foi arquivado ou apagado');
+    if (!channel) throw new Error('O canal foi arquivado ou apagado, ou a empresa está suspensa');
     const agent = await this.prisma.agent.findFirst({ where: { id: p.agentId, tenantId: p.tenantId, isActive: true }, select: { id: true } });
     if (!agent) throw new Error('O agente está desativado');
 

@@ -287,6 +287,8 @@ export interface AdminTenant {
   slug: string;
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
+  /** Foi para a nuvem (Matilha Pro): aqui fica parada. */
+  cloudLink?: { slug: string | null } | null;
   _count: { memberships: number; agents: number };
 }
 

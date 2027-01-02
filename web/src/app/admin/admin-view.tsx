@@ -135,9 +135,13 @@ function TenantsTable() {
                 {new Date(tenant.createdAt).toLocaleDateString("pt-BR")}
               </TableCell>
               <TableCell>
-                <Badge variant={tenant.status === "ACTIVE" ? "secondary" : "destructive"}>
-                  {tenant.status === "ACTIVE" ? "Ativa" : "Suspensa"}
-                </Badge>
+                {tenant.cloudLink ? (
+                  <Badge>Na nuvem</Badge>
+                ) : (
+                  <Badge variant={tenant.status === "ACTIVE" ? "secondary" : "destructive"}>
+                    {tenant.status === "ACTIVE" ? "Ativa" : "Suspensa"}
+                  </Badge>
+                )}
               </TableCell>
               <TableCell>
                 <DropdownMenu>
@@ -145,6 +149,11 @@ function TenantsTable() {
                     <EllipsisIcon />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
+                    {tenant.cloudLink ? (
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem render={<Link href="/admin/pro" />}>Ver na nuvem</DropdownMenuItem>
+                    </DropdownMenuGroup>
+                    ) : (
                     <DropdownMenuGroup>
                       <DropdownMenuItem
                         onClick={() => setInvitingFor(tenant)}
@@ -163,6 +172,7 @@ function TenantsTable() {
                         {tenant.status === "ACTIVE" ? "Suspender" : "Reativar"}
                       </DropdownMenuItem>
                     </DropdownMenuGroup>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </TableCell>
