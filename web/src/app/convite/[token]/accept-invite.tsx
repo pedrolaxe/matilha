@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,8 @@ interface InvitePreview {
   role: MemberRole;
   tenant: { name: string; slug: string };
   hasAccount: boolean;
+  /** Só na nuvem: o link não veio do e-mail da pessoa, e ela ainda não tem conta. */
+  needsConfirmation?: boolean;
 }
 
 export function AcceptInvite() {
@@ -32,6 +34,10 @@ export function AcceptInvite() {
   const invite = useQuery({
     queryKey: ["invite", token],
     queryFn: () => api<InvitePreview>(`/auth/invites/${token}`),
+  });
+
+  const confirm = useMutation({
+    mutationFn: () => api("/cloud/invites/confirm", { method: "POST", body: { token } }),
   });
 
   if (invite.isPending) {
@@ -53,7 +59,37 @@ export function AcceptInvite() {
     );
   }
 
-  const { tenant, email, role, hasAccount } = invite.data;
+  const { tenant, email, role, hasAccount, needsConfirmation } = invite.data;
+
+  if (needsConfirmation) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{confirm.isSuccess ? "Confira seu e-mail" : `Entrar em ${tenant.name}`}</CardTitle>
+          <CardDescription role={confirm.isSuccess ? "status" : undefined}>
+            {confirm.isSuccess
+              ? `Enviamos um link para ${email}. Abra por ele para criar a conta. Veja também a caixa de spam.`
+              : `Você foi convidado como ${ROLE_LABEL[role]}. Antes de criar a conta, confirme que ${email} é seu: vamos enviar um link para lá.`}
+          </CardDescription>
+        </CardHeader>
+        {!confirm.isSuccess && (
+          <CardContent>
+            <FieldGroup>
+              {confirm.isError && (
+                <Alert variant="destructive">
+                  <AlertDescription>{confirm.error.message}</AlertDescription>
+                </Alert>
+              )}
+              <Button onClick={() => confirm.mutate()} disabled={confirm.isPending}>
+                {confirm.isPending && <Spinner data-icon="inline-start" />}
+                Enviar e-mail de confirmação
+              </Button>
+            </FieldGroup>
+          </CardContent>
+        )}
+      </Card>
+    );
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
