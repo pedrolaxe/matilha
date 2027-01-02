@@ -5,6 +5,10 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+### Adicionado
+
+- O super admin pode excluir uma empresa suspensa, com tudo o que é dela, no painel de empresas
+
 ### Alterado
 
 - Ao abrir o app do Windows, o Nico corre na tela com o logo e o nome da Matilha

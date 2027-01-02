@@ -146,6 +146,53 @@ describe('API (e2e)', () => {
       .expect(200);
     await http.get('/api/workspace').auth(ownerToken, { type: 'bearer' }).set('x-tenant', tenantSlug).expect(403);
   });
+
+  it('super admin exclui só empresa suspensa, com tudo o que é dela; as outras e as contas ficam', async () => {
+    const admin = (req: request.Test) => req.auth(adminToken, { type: 'bearer' });
+    const prisma = app.get(PrismaService);
+    const me = await prisma.user.findUniqueOrThrow({ where: { email: ADMIN_EMAIL } });
+    const create = async (slug: string) => (await admin(http.post('/api/admin/tenants')).send({ name: slug, slug, ownerEmail: ADMIN_EMAIL }).expect(201)).body.tenant.id as string;
+    const [id, other] = [await create(`excluir-${run}`), await create(`fica-${run}`)];
+    for (const tenantId of [id, other]) {
+      const channel = await prisma.channel.findFirstOrThrow({ where: { tenantId } });
+      const agent = await prisma.agent.create({ data: { tenantId, name: 'A', slug: 'a', color: '#22c55e', systemPrompt: 'x', model: 'x/y' } });
+      const parent = await prisma.message.create({ data: { tenantId, channelId: channel.id, authorType: 'USER', userId: me.id, content: 'oi' } });
+      await prisma.message.create({ data: { tenantId, channelId: channel.id, authorType: 'AGENT', agentId: agent.id, parentId: parent.id, content: 'olá' } });
+      await prisma.agentRoutine.create({ data: { tenantId, agentId: agent.id, channelId: channel.id, name: 'R', prompt: 'x', days: [1], time: '09:00' } });
+      await prisma.llmConfig.create({ data: { tenantId } });
+    }
+    const remove = (tenantId: string) => http.delete(`/api/admin/tenants/${tenantId}`);
+    const suspend = (tenantId: string) => admin(http.patch(`/api/admin/tenants/${tenantId}`)).send({ status: 'SUSPENDED' }).expect(200);
+
+    await remove(id).expect(401);
+    const login = await http.post('/api/auth/login').send({ email: newUserEmail, password: 'senha-segura-123' }).expect(200);
+    await admin(remove(id)).expect(409); // ativa
+    await suspend(id);
+    await remove(id).auth(login.body.accessToken as string, { type: 'bearer' }).expect(403);
+
+    // Na nuvem: daqui saem os links e a volta.
+    await prisma.cloudLink.create({ data: { tenantId: id, transferKeyEnc: 'x' } });
+    await admin(remove(id)).expect(409);
+    await prisma.cloudLink.delete({ where: { tenantId: id } });
+
+    // Toda tabela com tenantId, inclusive as que ainda vierem.
+    const tables = await prisma.$queryRaw<{ t: string }[]>`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'tenantId'`;
+    const rows = async (tenantId: string) => {
+      const counts = await Promise.all(tables.map(({ t }) => prisma.$queryRawUnsafe<{ n: number }[]>(`select count(*)::int as n from "${t}" where "tenantId" = $1::uuid`, tenantId)));
+      return counts.reduce((sum, [{ n }]) => sum + n, 0);
+    };
+    const before = await rows(other);
+    expect(await rows(id)).toBe(before);
+    await admin(remove(id)).expect(204);
+    expect(await rows(id)).toBe(0);
+    expect(await rows(other)).toBe(before);
+    expect(await prisma.user.count({ where: { id: me.id } })).toBe(1);
+    await admin(remove(id)).expect(404);
+
+    await suspend(other);
+    await admin(remove(other)).expect(204);
+  });
+
   it('perfil: muda o nome e troca a senha (logado e pela tela de login)', async () => {
     // Usa a conta criada pelo convite do teste anterior.
     const login = await http.post('/api/auth/login').send({ email: newUserEmail, password: 'senha-segura-123' }).expect(200);

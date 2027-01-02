@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { MemberRole, TenantStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -70,6 +70,22 @@ export class AdminController {
     const tenant = await this.prisma.tenant.update({ where: { id }, data: body, select: tenantSelect });
     if (tenant.status === 'SUSPENDED') this.realtime.disconnectTenant(id);
     return tenant;
+  }
+
+  /**
+   * Apaga a empresa suspensa e tudo o que é dela (o banco leva junto). As contas das pessoas ficam: podem estar em outras.
+   * As condições vão no próprio delete: quem reativar no mesmo instante não perde a empresa.
+   */
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    const { count } = await this.prisma.tenant.deleteMany({ where: { id, status: 'SUSPENDED', cloudLink: null } });
+    if (count) return;
+    const tenant = await this.prisma.tenant.findUnique({ where: { id }, select: { cloudLink: { select: { tenantId: true } } } });
+    if (!tenant) throw new NotFoundException('Empresa não encontrada');
+    throw new ConflictException(
+      tenant.cloudLink ? 'Esta empresa está na nuvem. Para excluir a cópia daqui, antes use "Voltar a usar aqui".' : 'Suspenda a empresa antes de excluir.',
+    );
   }
 
   /** Convite avulso numa empresa (ex.: reenviar o link do dono). */

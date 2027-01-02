@@ -91,6 +91,7 @@ function TenantsTable() {
   const spent = new Map((usage.data ?? []).map((u) => [u.tenantId, u.costUsd]));
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [invitingFor, setInvitingFor] = useState<AdminTenant | null>(null);
+  const [deleting, setDeleting] = useState<AdminTenant | null>(null);
 
   const setStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: AdminTenant["status"] }) =>
@@ -171,6 +172,11 @@ function TenantsTable() {
                       >
                         {tenant.status === "ACTIVE" ? "Suspender" : "Reativar"}
                       </DropdownMenuItem>
+                      {tenant.status === "SUSPENDED" && (
+                        <DropdownMenuItem variant="destructive" onClick={() => setDeleting(tenant)}>
+                          Excluir…
+                        </DropdownMenuItem>
+                      )}
                     </DropdownMenuGroup>
                     )}
                   </DropdownMenuContent>
@@ -189,6 +195,7 @@ function TenantsTable() {
         }}
       />
       <InviteLinkDialog link={inviteLink} onClose={() => setInviteLink(null)} />
+      {deleting && <DeleteTenantDialog key={deleting.id} tenant={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
@@ -237,6 +244,58 @@ function InviteOwnerDialog({
               <Button type="submit" disabled={invite.isPending}>
                 {invite.isPending && <Spinner data-icon="inline-start" />}
                 Gerar convite
+              </Button>
+            </DialogFooter>
+          </FieldGroup>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Não tem volta: só libera o botão com o nome da empresa digitado. */
+function DeleteTenantDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [typed, setTyped] = useState("");
+  const remove = useMutation({
+    mutationFn: () => api(`/admin/tenants/${tenant.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      toast.success(`${tenant.name} foi excluída`);
+      onClose();
+    },
+    onError: (e) => toast.error(e.message),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin"] }),
+  });
+  const matches = typed.trim() === tenant.name.trim();
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !remove.isPending && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Excluir {tenant.name}?</DialogTitle>
+          <DialogDescription>
+            Conversas, agentes, rotinas, tarefas e configurações da empresa são apagados, e não dá para desfazer. As contas das pessoas
+            continuam existindo.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (matches) remove.mutate();
+          }}
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="delete-name">Digite “{tenant.name}” para confirmar</FieldLabel>
+              <Input id="delete-name" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoFocus />
+            </Field>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={onClose} disabled={remove.isPending}>
+                Cancelar
+              </Button>
+              <Button type="submit" variant="destructive" disabled={!matches || remove.isPending}>
+                {remove.isPending && <Spinner data-icon="inline-start" />}
+                Excluir empresa
               </Button>
             </DialogFooter>
           </FieldGroup>
