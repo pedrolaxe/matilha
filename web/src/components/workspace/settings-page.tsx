@@ -16,20 +16,29 @@ const TABS = [
   // Cuidam da instalação inteira: só o super admin, e só no computador dele.
   { path: "banco", label: "Banco de dados", superAdmin: true, local: true },
   { path: "pro", label: "Pro", superAdmin: true, local: true },
+  // Só na Matilha hospedada, que tem a página: levar a empresa de volta para um computador.
+  { path: "nuvem", label: "Nuvem", cloud: true },
   // Só dentro do app do Windows.
   { path: "aplicativo", label: "Aplicativo", desktop: true },
 ];
 
 /** Moldura das páginas de Configurações: título e abas (cada aba é uma rota). */
 export function SettingsPage({ actions, children }: { actions?: React.ReactNode; children: React.ReactNode }) {
-  const { slug, me } = useWorkspace();
+  const { slug, me, workspace } = useWorkspace();
   const pathname = usePathname();
   const desktop = useDesktop();
+  const tabs = TABS.filter(
+    (tab) =>
+      (me.user.isSuperAdmin || !tab.superAdmin) &&
+      !(IS_CLOUD && tab.local) &&
+      (!tab.cloud || (IS_CLOUD && workspace.role === "OWNER")) &&
+      (desktop || !tab.desktop)
+  );
   return (
     <>
       <PageHeader title="Configurações" icon={<SettingsIcon />} actions={actions} />
       <nav aria-label="Configurações" className="flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b px-4 md:px-6">
-        {TABS.filter((tab) => (me.user.isSuperAdmin || !tab.superAdmin) && !(IS_CLOUD && tab.local) && (desktop || !tab.desktop)).map((tab) => {
+        {tabs.map((tab) => {
           const href = `/${slug}/configuracoes/${tab.path}`;
           const active = pathname === href;
           return (

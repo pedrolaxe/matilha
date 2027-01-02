@@ -5,6 +5,15 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+### Adicionado
+
+- Trazer uma empresa do Matilha Pro de volta para o computador, com tudo o que foi feito na nuvem, em Empresas na nuvem. O dono gera o código de volta na nuvem, em Configurações → Nuvem
+- O super admin pode gerar uma senha nova para quem tem conta no computador
+
+### Alterado
+
+- Em Empresas na nuvem, "Voltar a usar aqui" agora se chama "Usar a cópia antiga"
+
 ## [0.5.0] - 2027-01-01
 
 ### Adicionado

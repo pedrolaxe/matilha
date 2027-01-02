@@ -16,9 +16,35 @@ export interface ProCompany {
   people: number;
   agents: number;
   messages: number;
-  /** url null = enviada, mas a nuvem não confirmou que chegou. */
-  cloud: { url: string | null; sentAt: string } | null;
+  /** url null = enviada, mas a nuvem não confirmou que chegou. returning = já voltou, falta a nuvem confirmar que parou lá. */
+  cloud: { url: string | null; sentAt: string; returning: boolean } | null;
 }
+
+export interface ProReturnPlan {
+  name: string;
+  people: number;
+  agents: number;
+  messages: number;
+}
+
+export interface ReturnedPassword {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface ProReturn {
+  name: string;
+  slug: string;
+  passwords: ReturnedPassword[];
+  reconfigure: string[];
+  hasKey: boolean;
+  /** A cópia de antes da nuvem ficou guardada, suspensa. */
+  oldCopy: boolean;
+}
+
+const INTEGRATIONS: Record<string, string> = { jira: "Jira", "azure-devops": "Azure DevOps", sentry: "Sentry", harness: "Harness" };
+export const integrationNames = (keys: string[]) => keys.map((key) => INTEGRATIONS[key] ?? key).join(", ");
 
 export interface ProPlan {
   customer: string;

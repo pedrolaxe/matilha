@@ -65,7 +65,7 @@ export class AdminController {
   ) {
     // Reativar por aqui deixaria a empresa funcionando nos dois lugares.
     if (body.status === 'ACTIVE' && (await this.prisma.cloudLink.count({ where: { tenantId: id } }))) {
-      throw new ConflictException('Esta empresa está na nuvem. Use "Voltar a usar aqui".');
+      throw new ConflictException('Esta empresa está na nuvem. Traga de volta em Empresas na nuvem.');
     }
     const tenant = await this.prisma.tenant.update({ where: { id }, data: body, select: tenantSelect });
     if (tenant.status === 'SUSPENDED') this.realtime.disconnectTenant(id);
@@ -84,7 +84,7 @@ export class AdminController {
     const tenant = await this.prisma.tenant.findUnique({ where: { id }, select: { cloudLink: { select: { tenantId: true } } } });
     if (!tenant) throw new NotFoundException('Empresa não encontrada');
     throw new ConflictException(
-      tenant.cloudLink ? 'Esta empresa está na nuvem. Para excluir a cópia daqui, antes use "Voltar a usar aqui".' : 'Suspenda a empresa antes de excluir.',
+      tenant.cloudLink ? 'Esta empresa está na nuvem. Para excluir a cópia daqui, antes escolha "Usar a cópia antiga" em Empresas na nuvem.' : 'Suspenda a empresa antes de excluir.',
     );
   }
 

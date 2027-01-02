@@ -74,6 +74,8 @@ export interface CompanyExport {
   ownerId: string;
   /** Abre o segredo daqui e o cifra com a chave do envio. */
   reseal: (sealed: string) => string | null;
+  /** Última palavra sobre quem vai (a nuvem guarda à parte quem veio com a empresa e ainda não entrou). */
+  people?: (people: CompanyHeader['people'], db: pg.Client) => Promise<CompanyHeader['people']>;
 }
 
 async function peopleOf(db: pg.Client, tenantId: string, ownerId: string) {
@@ -87,7 +89,7 @@ async function peopleOf(db: pg.Client, tenantId: string, ownerId: string) {
   return rows;
 }
 
-export async function exportCompany(url: string, file: string, { tenantId, ownerId, reseal }: CompanyExport): Promise<CompanyHeader> {
+export async function exportCompany(url: string, file: string, { tenantId, ownerId, reseal, people = async (list) => list }: CompanyExport): Promise<CompanyHeader> {
   return withClient(url, async (db) => {
     await db.query('begin isolation level repeatable read read only');
     const { rows: found } = await db.query<CompanyHeader['company']>('select name, slug, "tasksSource" from "Tenant" where id = $1', [tenantId]);
@@ -98,7 +100,7 @@ export async function exportCompany(url: string, file: string, { tenantId, owner
       createdAt: new Date().toISOString(),
       migrations: await appliedMigrations(db),
       company: found[0],
-      people: await peopleOf(db, tenantId, ownerId),
+      people: await people(await peopleOf(db, tenantId, ownerId), db),
       tables: {},
     };
     const schema = await schemaOf(db);

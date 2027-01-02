@@ -27,9 +27,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { useDesktop } from "@/lib/desktop";
-import { ACTIVATE_KEY, COMPANIES_KEY, type ActivateInput, type ProArrival, type ProCompany } from "@/lib/pro";
+import { ACTIVATE_KEY, COMPANIES_KEY, integrationNames, type ActivateInput, type ProArrival, type ProCompany, type ProReturn } from "@/lib/pro";
 import { homePath, useSession } from "@/lib/session";
 import { ROLE_LABEL, type MemberRole } from "@/lib/types";
+import { BringBack, NewPassword, Returned } from "./bring-back";
 
 /** Empresas que foram para a nuvem. Fica fora da empresa porque, ao ir, a daqui para. */
 export function CloudCompaniesView() {
@@ -63,6 +64,7 @@ function Companies({ email, back }: { email: string; back: string }) {
   }).at(-1);
   const list = useQuery({ queryKey: COMPANIES_KEY, queryFn: () => api<{ companies: ProCompany[] }>("/admin/pro") });
   const [fresh, setFresh] = useState<{ name: string; arrival: ProArrival } | null>(null);
+  const [returned, setReturned] = useState<ProReturn | null>(null);
   const status = sending?.status;
 
   // O envio terminou, com ou sem erro: a empresa daqui parou ou voltou.
@@ -102,15 +104,16 @@ function Companies({ email, back }: { email: string; back: string }) {
           <AlertDescription>{sending!.error?.message}</AlertDescription>
         </Alert>
       )}
-      {arrived && <Arrival email={email} {...arrived} />}
+      {returned && <Returned result={returned} />}
+      {arrived && !returned && <Arrival email={email} {...arrived} />}
 
       {list.isPending ? (
         <Skeleton className="h-32 w-full" />
       ) : list.isError ? (
         <p className="text-destructive">{list.error.message}</p>
       ) : status === "pending" ? null : companies.length ? (
-        companies.map((company) => <CompanyCard key={company.id} company={company} onLinks={(arrival) => setFresh({ name: company.name, arrival })} />)
-      ) : (
+        companies.map((company) => <CompanyCard key={company.id} company={company} onLinks={(arrival) => setFresh({ name: company.name, arrival })} onReturned={setReturned} />)
+      ) : returned ? null : (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -121,11 +124,12 @@ function Companies({ email, back }: { email: string; back: string }) {
           </EmptyHeader>
         </Empty>
       )}
+
+      {status !== "pending" && !returned && <BringBack onDone={setReturned} />}
+      <NewPassword />
     </main>
   );
 }
-
-const INTEGRATIONS: Record<string, string> = { jira: "Jira", "azure-devops": "Azure DevOps", sentry: "Sentry", harness: "Harness" };
 
 /** A empresa chegou: como cada um entra lá. */
 function Arrival({ name, email, arrival }: { name: string; email: string; arrival: ProArrival }) {
@@ -166,7 +170,7 @@ function Arrival({ name, email, arrival }: { name: string; email: string; arriva
             <AlertDescription>
               {!arrival.hasKey && <p>A chave do OpenRouter, em Configurações → OpenRouter: sem ela, os agentes não respondem.</p>}
               {arrival.reconfigure.length > 0 && (
-                <p>Integrações que não foram: {arrival.reconfigure.map((key) => INTEGRATIONS[key] ?? key).join(", ")}.</p>
+                <p>Integrações que não foram: {integrationNames(arrival.reconfigure)}.</p>
               )}
             </AlertDescription>
           </Alert>
@@ -193,7 +197,40 @@ function OpenCloud({ url, variant, children }: { url: string; variant?: "outline
   );
 }
 
-function CompanyCard({ company, onLinks }: { company: ProCompany; onLinks: (arrival: ProArrival) => void }) {
+function CompanyCard({ company, onLinks, onReturned }: { company: ProCompany; onLinks: (arrival: ProArrival) => void; onReturned: (result: ProReturn) => void }) {
+  return company.cloud!.returning ? <ReturningCard company={company} onReturned={onReturned} /> : <SentCard company={company} onLinks={onLinks} />;
+}
+
+/** Os dados já voltaram, mas a nuvem não respondeu se parou lá: a empresa não funciona aqui até ela confirmar. */
+function ReturningCard({ company, onReturned }: { company: ProCompany; onReturned: (result: ProReturn) => void }) {
+  const queryClient = useQueryClient();
+  const { reload } = useSession();
+  const finish = useMutation({
+    mutationFn: () => api<ProReturn>(`/admin/pro/${company.id}/return`, { method: "POST" }),
+    onSuccess: onReturned,
+    onError: (e) => toast.error(e.message),
+    onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: COMPANIES_KEY }), reload()]),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{company.name}</CardTitle>
+        <CardDescription>
+          Os dados já voltaram para este computador, mas a nuvem ainda não confirmou que a empresa parou lá. Conclua a volta em até uma hora:
+          depois disso, a nuvem religa a empresa.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button disabled={finish.isPending} onClick={() => finish.mutate()}>
+          {finish.isPending && <Spinner data-icon="inline-start" />}
+          Concluir a volta
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SentCard({ company, onLinks }: { company: ProCompany; onLinks: (arrival: ProArrival) => void }) {
   const queryClient = useQueryClient();
   const { reload } = useSession();
   const [confirming, setConfirming] = useState(false);
@@ -234,16 +271,16 @@ function CompanyCard({ company, onLinks }: { company: ProCompany; onLinks: (arri
         </Button>
         <Button variant="ghost" disabled={back.isPending} onClick={() => setConfirming(true)}>
           <Undo2Icon data-icon="inline-start" />
-          Voltar a usar aqui
+          Usar a cópia antiga
         </Button>
       </CardContent>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Voltar a usar {company.name} neste computador?</AlertDialogTitle>
+            <AlertDialogTitle>Usar a cópia antiga de {company.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               Ela volta como estava no dia do envio: nada do que foi feito na nuvem vem junto. A da nuvem continua lá, com o
-              plano, e as rotinas passam a rodar nos dois lugares.
+              plano, e as rotinas passam a rodar nos dois lugares. Para trazer a empresa como está hoje, use o código de volta.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -254,7 +291,7 @@ function CompanyCard({ company, onLinks }: { company: ProCompany; onLinks: (arri
                 back.mutate();
               }}
             >
-              Voltar a usar aqui
+              Usar a cópia antiga
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
