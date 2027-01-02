@@ -120,9 +120,11 @@ export async function start() {
   return started;
 }
 
+/** Diz se o banco desligou direito. */
 export async function stop() {
   const bin = await binaries();
-  spawnSync(bin.pg_ctl, ['-D', dataDir(), '-m', 'fast', '-w', '-t', '30', 'stop'], { stdio: 'ignore', windowsHide: true });
+  const { status } = spawnSync(bin.pg_ctl, ['-D', dataDir(), '-m', 'fast', '-w', '-t', '30', 'stop'], { stdio: 'ignore', windowsHide: true });
+  return status === 0;
 }
 
 const devFile = () => join(home(), 'dev.pid');

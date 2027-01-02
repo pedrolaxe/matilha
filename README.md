@@ -32,7 +32,7 @@ O app ainda está em teste. Ele traz tudo o que precisa: não é preciso instala
 
 Bom saber:
 
-- **Fechar a janela não desliga a Matilha.** Ela continua no ícone perto do relógio, para as rotinas rodarem no horário. Para desligar, clique nele com o botão direito → Sair. "Iniciar com o Windows" fica em Configurações → Aplicativo.
+- **Ao fechar a janela, a Matilha pergunta** se você quer desligar tudo ou deixá-la em segundo plano, no ícone perto do relógio, para as rotinas rodarem no horário. Ao desligar, ela espera o banco fechar direito antes de sair. "Iniciar com o Windows" fica em Configurações → Aplicativo.
 - **Atualizar:** o app avisa quando sai uma versão nova. Clique em "Baixar agora" e, no fim, em "Reiniciar e atualizar": os dados continuam os mesmos. Para quem usa a Matilha na nuvem, ela já vem baixada, e é só reiniciar. Baixar o instalador novo e abrir por cima também funciona.
 - **Seus dados** ficam em `~/.matilha/app` e continuam lá se você desinstalar. Guarde uma cópia do `config.json` dessa pasta: ele tem as chaves do banco e dos tokens das integrações.
 - **Backup:** com o app ligado, um por dia em `%APPDATA%\Matilha\db` (`matilha-<data>.ndjson.gz`, os 30 mais recentes), e outro antes de uma versão nova mexer no banco (`antes-de-atualizar-<data>`, os 5 últimos). Para restaurar, use Configurações → Banco de dados → Importar.

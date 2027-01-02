@@ -5,6 +5,16 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+### Alterado
+
+- Ao abrir o app do Windows, o Nico corre na tela com o logo e o nome da Matilha
+- Fechar a janela do app agora pede confirmação: dá para desligar tudo ou deixar a Matilha em segundo plano. Ao desligar, uma tela de espera fica até o banco e a aplicação fecharem direito
+
+### Corrigido
+
+- Fechar o app enquanto ele ainda abria podia interromper o banco no meio da preparação
+- Ao fechar com algo em andamento, a API perdia o banco antes de terminar e às vezes demorava 8 segundos para sair
+
 ## [0.4.0] - 2027-01-01
 
 ### Adicionado

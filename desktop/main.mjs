@@ -1,5 +1,5 @@
 // App da Matilha para Windows: liga o Postgres embutido, a API e o front, e mostra a janela.
-// Fechar a janela deixa tudo ligado na bandeja, senão as rotinas dos agentes parariam.
+// Fechar a janela pergunta: desliga tudo ou deixa ligado na bandeja, com as rotinas dos agentes rodando.
 import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, net, session, shell, utilityProcess } from 'electron';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -26,6 +26,8 @@ const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 const LOG_BYTES = 5 * 1024 * 1024;
 const START_MS = 90_000;
 const BACKUP_CHECK_MS = 60 * 60 * 1000;
+/** Tempo mínimo da tela de saída, para ela não só piscar. */
+const CLOSING_MS = 1200;
 
 const fromServer = (file) => import(pathToFileURL(join(SERVER, file)).href);
 
@@ -36,6 +38,13 @@ let postgres;
 let page = { file: SETUP };
 let ready = false;
 let quitting = false;
+/** Tudo desligado: as janelas já podem fechar. */
+let stopped = false;
+let asking = false;
+/** A pessoa mandou fechar: a tela de saída aparece mesmo com a janela escondida. */
+let leaving = false;
+/** O banco ligando e as migrações: fechar nessa hora espera acabar. */
+let preparing;
 /** Versão nova: { version, status: 'available' | 'downloading' | 'ready', percent?, installer? }. */
 let update;
 let checking;
@@ -130,14 +139,16 @@ async function waitFor(url) {
 }
 
 async function stopAll() {
+  await preparing?.catch(() => undefined);
   await Promise.all(
     [...children.values()].map(async ({ child, exited }) => {
       child.postMessage('stop');
-      await Promise.race([exited, sleep(8000)]);
+      await Promise.race([exited, sleep(12_000)]); // a API dá até 10 s aos agentes em andamento
       child.kill();
+      await Promise.race([exited, sleep(2000)]); // o banco só desliga depois de a API sair
     }),
   );
-  await postgres?.stop();
+  if (postgres) log.write(`${new Date().toISOString()} banco ${(await postgres.stop()) ? 'desligado' : 'não respondeu ao pedido de desligar'}\n`);
 }
 
 function fail(error) {
@@ -320,10 +331,9 @@ function show() {
       openOutside(url);
     });
     window.on('close', (event) => {
-      if (quitting || !ready) return;
+      if (stopped) return;
       event.preventDefault();
-      window.hide();
-      hintTray();
+      void askQuit();
     });
     window.on('closed', () => (window = undefined));
     open(page);
@@ -340,9 +350,9 @@ function openOutside(url) {
 
 function open(target) {
   page = target;
-  if (!window) return;
+  if (!window) return undefined;
   const loading = target.url ? window.loadURL(target.url) : window.loadFile(target.file, { hash: target.hash });
-  loading.catch((error) => {
+  return loading.catch((error) => {
     // Navegação trocada no meio também cai aqui. Sem a mensagem: ela traz o endereço, que pode ser um link de convite.
     log?.write(`janela: ${error.code ?? 'erro'} em ${target.url ? new URL(target.url).origin : 'configuração'}\n`);
     if (error.code !== 'ERR_ABORTED' && target === page && target.url?.startsWith(`${CLOUD_ORIGIN}/`)) void cloudFailed(target);
@@ -375,14 +385,6 @@ async function cloudFailed(target) {
   else open({ ...target });
 }
 
-/** Uma vez só: avisa que fechar não desliga. */
-function hintTray() {
-  const seen = join(HOME, 'aviso-bandeja');
-  if (existsSync(seen)) return;
-  writeFileSync(seen, '');
-  new Notification({ title: 'A Matilha continua ligada', body: 'As rotinas seguem rodando. Para sair, use o ícone perto do relógio.', icon: ICON }).show();
-}
-
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32, quality: 'best' }));
   tray.setToolTip('Matilha');
@@ -411,9 +413,61 @@ function updateTray() {
       change,
       ...(update ? [{ label: UPDATE_LABEL[update.status](update.version), enabled: update.status !== 'downloading', click: () => void installUpdate().catch(updateFailed) }] : []),
       { type: 'separator' },
-      { label: 'Sair', click: () => app.quit() },
+      { label: 'Sair', click: () => void askQuit() },
     ]),
   );
+}
+
+// ───────────── Fechar ─────────────
+
+/** O X da janela e o Sair da bandeja. */
+async function askQuit() {
+  if (quitting || asking) return;
+  asking = true;
+  const visible = window?.isVisible();
+  const choices = [
+    { label: 'Fechar', run: () => ((leaving = true), app.quit()) },
+    ...(ready && visible ? [{ label: 'Deixar em segundo plano', run: () => window.hide() }] : []),
+    { label: 'Cancelar', run: () => undefined },
+  ];
+  const options = {
+    type: 'question',
+    title: 'Matilha',
+    message: 'Fechar a Matilha?',
+    detail: ready
+      ? `Os agentes e as rotinas param até você abrir de novo, e uma resposta em andamento é interrompida.${visible ? '\n\nEm segundo plano, tudo segue rodando no ícone perto do relógio.' : ''}`
+      : 'Ela ainda está abrindo.',
+    buttons: choices.map(({ label }) => label),
+    defaultId: 0,
+    cancelId: choices.length - 1,
+    noLink: true,
+  };
+  const { response } = await (visible ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)).finally(() => (asking = false));
+  if (!quitting) choices[response].run();
+}
+
+/** A tela de saída. Sem janela à vista e sem ninguém esperando (o instalador pediu), fecha em silêncio. */
+async function showClosing() {
+  if (!leaving && !installOnExit && !window?.isVisible()) return;
+  const loaded = open({ file: SETUP, hash: installOnExit ? 'atualizando' : 'saindo' });
+  show();
+  // Desligar o banco trava este processo por instantes: a página precisa estar pronta antes.
+  await Promise.race([loaded, sleep(3000)]);
+}
+
+/** Todo fechamento passa por aqui: mostra a tela, espera a API e os agentes, desliga o banco e só então sai. */
+async function shutdown() {
+  tray?.destroy();
+  try {
+    await Promise.all([showClosing().then(stopAll), leaving && sleep(CLOSING_MS)]);
+  } catch (error) {
+    log?.write(`ao sair: ${error.stack}\n`);
+  }
+  stopped = true;
+  // Só agora, com o banco desligado: o instalador troca os arquivos e abre a versão nova.
+  if (installOnExit) spawn(installOnExit, ['/S', '--updated', '--force-run'], { cwd: HOME, detached: true, stdio: 'ignore' }).on('error', (error) => log?.write(`instalador: ${error.message}\n`)).unref();
+  // Fora do before-quit: com ele ainda aberto, o pedido seria ignorado.
+  setTimeout(() => app.quit());
 }
 
 // ───────────── Chamadas das páginas ─────────────
@@ -513,6 +567,17 @@ async function signIn({ email, password }) {
 
 // ───────────── Vida do app ─────────────
 
+/** Liga o banco e aplica as migrações. Devolve também o que falta cadastrar. */
+async function prepare(env) {
+  postgres = await fromServer('scripts/local-pg.mjs');
+  await postgres.start();
+  const database = await fromServer('api/desktop/database.mjs');
+  await saveBeforeUpdate(env, database);
+  const missing = await database.prepare(env.DATABASE_URL);
+  writeFileSync(LAST_VERSION, app.getVersion());
+  return { database, missing };
+}
+
 async function boot() {
   mkdirSync(HOME, { recursive: true });
   openLog();
@@ -523,16 +588,14 @@ async function boot() {
   if (!process.argv.includes(HIDDEN)) show();
 
   const env = serverEnv(loadConfig());
-  postgres = await fromServer('scripts/local-pg.mjs');
-  await postgres.start();
-  const database = await fromServer('api/desktop/database.mjs');
-  await saveBeforeUpdate(env, database);
-  const missing = await database.prepare(env.DATABASE_URL);
-  writeFileSync(LAST_VERSION, app.getVersion());
+  preparing = prepare(env);
+  const { database, missing } = await preparing;
+  if (quitting) return;
   rmSync(join(HOME, 'atualizacao', `Matilha-Setup-${app.getVersion()}.exe`), { force: true }); // já instalado
   hasCloudCompany = () => database.hasCloudCompany(env.DATABASE_URL);
   const setup = missing && runSetup(missing, (input) => database.configure(env.DATABASE_URL, input));
   const login = await setup?.configured;
+  if (quitting) return;
 
   await Promise.all([
     launch('api', 'api/dist/main.js', API_PORT, env).then(() => waitFor(`${API_URL}/home`)),
@@ -559,24 +622,12 @@ else {
     if (!reopening) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== HIDDEN) });
     reopening = true;
   });
-  app.on('window-all-closed', () => {
-    if (!ready) app.quit(); // fechou antes de abrir de vez
-  });
-  app.on('before-quit', () => (quitting = true));
-  let stopped = false;
-  app.on('will-quit', (event) => {
+  app.on('before-quit', (event) => {
     if (stopped) return;
     event.preventDefault();
-    tray?.destroy();
-    stopAll()
-      .catch((error) => log?.write(`ao sair: ${error.stack}\n`))
-      .finally(() => {
-        stopped = true;
-        // Só agora, com o banco desligado: o instalador troca os arquivos e abre a versão nova.
-        if (installOnExit) spawn(installOnExit, ['/S', '--updated', '--force-run'], { cwd: HOME, detached: true, stdio: 'ignore' }).on('error', (error) => log?.write(`instalador: ${error.message}\n`)).unref();
-        // Fora deste evento: sem API para esperar, o pedido chegaria com ele ainda aberto e seria ignorado.
-        setTimeout(() => app.quit());
-      });
+    if (quitting) return;
+    quitting = true;
+    void shutdown();
   });
   void app.whenReady().then(boot).catch(fail);
 }

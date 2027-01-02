@@ -11,6 +11,14 @@
       main { width: min(400px, 90vw); display: grid; gap: 20px; }
       header { display: grid; gap: 12px; }
       img { width: 64px; height: 64px; }
+      canvas { display: none; }
+      /* Abrindo: o Nico correndo e, embaixo, a marca. */
+      .waiting main { width: min(560px, 90vw); }
+      .waiting canvas { display: block; width: 100%; height: 230px; }
+      .waiting header { grid-template-columns: 1fr auto auto 1fr; align-items: center; gap: 12px 14px; }
+      .waiting img { grid-column: 2; width: 48px; height: 48px; }
+      .waiting h1 { font-size: 32px; letter-spacing: -0.02em; }
+      .waiting p { grid-column: 1 / -1; text-align: center; }
       h1 { margin: 0; font-size: 24px; line-height: 1.25; }
       p { margin: 0; color: #aaa49e; }
       ol { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -33,8 +41,9 @@
       [role="alert"]:empty { display: none; }
     </style>
   </head>
-  <body>
+  <body class="waiting">
     <main>
+      <canvas id="run" aria-hidden="true"></canvas>
       <header>
         <img src="assets/icon.png" alt="" />
         <h1 id="title">Matilha</h1>
@@ -79,15 +88,231 @@
       const values = (step) => Object.fromEntries(new FormData(byId(step)));
       let onlyCompany = false;
 
-      function waiting() {
+      // ── O Nico correndo ──
+      // Só ele, com o galope de web/src/components/pack-scene.tsx (mudou lá, mude aqui): esta página abre antes do front.
+      const TAU = Math.PI * 2;
+
+      function paw(cycle, reach, height) {
+        const t = ((cycle % 1) + 1) % 1;
+        if (t < 0.36) return [reach * (1 - (2 * t) / 0.36), 0];
+        const s = (t - 0.36) / 0.64;
+        return [-reach * Math.cos(s * Math.PI), -height * Math.sin(s * Math.PI) ** 0.8];
+      }
+
+      function joint(a, b, l1, l2) {
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const full = Math.hypot(dx, dy);
+        const d = Math.min(full, (l1 + l2) * 0.995);
+        const [ux, uy] = [dx / full, dy / full];
+        const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+        const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+        return { mid: [a[0] + ux * along - uy * off, a[1] + uy * along + ux * off], end: [a[0] + ux * d, a[1] + uy * d] };
+      }
+
+      /** Unidade = altura do ombro; origem = chão embaixo do corpo. As manchas saem em vermelho, só para marcar a região. */
+      function drawNico(ctx, cycle) {
+        const a = cycle * TAU;
+        const bob = 0.05 * Math.sin(a + 0.6);
+        const pitch = 0.07 * Math.sin(a - 0.5);
+        const stretch = 0.05 * Math.cos(a + 0.4);
+        const shoulder = [0.52 + stretch, -0.9 + bob + pitch];
+        const hip = [-0.52 - stretch, -0.88 + bob - pitch];
+        const arch = -0.05 + stretch * 1.4;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        const patch = (on) => (ctx.fillStyle = on ? '#f00' : '#000');
+        const limb = (points, widths) => {
+          for (let i = 0; i < points.length - 1; i++) {
+            ctx.lineWidth = widths[i];
+            ctx.beginPath();
+            ctx.moveTo(...points[i]);
+            ctx.lineTo(...points[i + 1]);
+            ctx.stroke();
+          }
+        };
+        const front = (offset) => {
+          const p = paw(cycle + offset, 0.62, 0.42);
+          const from = [shoulder[0] - 0.02, shoulder[1] + 0.12];
+          const { mid, end } = joint(from, [from[0] + 0.1 + p[0], p[1] - 0.04], 0.42, 0.46);
+          limb([from, mid, end, [end[0] + 0.09, end[1] + 0.03]], [0.17, 0.095, 0.075]);
+        };
+        const hind = (offset) => {
+          const p = paw(cycle + offset, 0.62, 0.36);
+          const from = [hip[0] + 0.02, hip[1] + 0.08];
+          const knee = [from[0] + 0.17 + p[0] * 0.22, from[1] + 0.3 + p[1] * 0.25];
+          const { mid, end } = joint(knee, [from[0] + 0.02 + p[0], p[1] - 0.04], 0.3, 0.33);
+          limb([from, knee, mid, end, [end[0] + 0.09, end[1] + 0.03]], [0.26, 0.16, 0.085, 0.07]);
+        };
+        const fill = (points) => {
+          ctx.beginPath();
+          for (const p of points) ctx.lineTo(...p);
+          ctx.closePath();
+          ctx.fill();
+        };
+        const ball = (x, y, rx, ry) => {
+          ctx.beginPath();
+          ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+          ctx.fill();
+        };
+
+        patch(false);
+        hind(0.1);
+        front(0.62);
+        // Rabo de raposa.
+        const wag = 0.1 * Math.sin(a - 1.2);
+        const root = [hip[0] - 0.04, hip[1] - 0.06];
+        ctx.beginPath();
+        ctx.moveTo(root[0] + 0.06, root[1] - 0.06);
+        ctx.bezierCurveTo(root[0] - 0.3, root[1] - 0.3 + wag * 0.4, root[0] - 0.55, root[1] - 0.62 + wag, root[0] - 1.02, root[1] - 0.42 + wag * 1.6);
+        ctx.bezierCurveTo(root[0] - 0.9, root[1] + 0.12 + wag, root[0] - 0.35, root[1] + 0.3 + wag * 0.4, root[0], root[1] + 0.1);
+        ctx.fill();
+        // Tronco.
+        ctx.beginPath();
+        ctx.moveTo(hip[0] - 0.12, hip[1] + 0.02);
+        ctx.quadraticCurveTo(hip[0] - 0.08, hip[1] - 0.19, hip[0] + 0.14, hip[1] - 0.17);
+        ctx.quadraticCurveTo(0, (hip[1] + shoulder[1]) / 2 - 0.16 + arch, shoulder[0] - 0.12, shoulder[1] - 0.24);
+        ctx.quadraticCurveTo(shoulder[0] + 0.1, shoulder[1] - 0.27, shoulder[0] + 0.24, shoulder[1] - 0.12);
+        ctx.quadraticCurveTo(shoulder[0] + 0.24, shoulder[1] + 0.2, shoulder[0] - 0.04, shoulder[1] + 0.27);
+        ctx.quadraticCurveTo(0, (hip[1] + shoulder[1]) / 2 + 0.2 + arch, hip[0] + 0.2, hip[1] + 0.14);
+        ctx.quadraticCurveTo(hip[0] - 0.08, hip[1] + 0.2, hip[0] - 0.12, hip[1] + 0.02);
+        ctx.fill();
+        patch(true);
+        ball(-0.34, hip[1] + 0.02 + arch * 0.5, 0.17, 0.15);
+        ball(0.1, -0.92 + bob + arch, 0.13, 0.11);
+        patch(false);
+        // Cabeça.
+        ctx.save();
+        ctx.translate(shoulder[0] + 0.1, shoulder[1] - 0.1);
+        ctx.rotate(-0.12 - pitch * 1.2);
+        ctx.scale(1.3, 1.3);
+        const flap = 0.05 * Math.sin(a + 1);
+        fill([[-0.24, -0.1], [0.06, -0.5], [0.44, -0.2], [0.12, 0.2]]);
+        ball(0.3, -0.42, 0.29, 0.26);
+        ball(0.56, -0.33, 0.15, 0.1);
+        patch(true);
+        ball(0.28, -0.4, 0.22, 0.17);
+        fill([[0.04, -0.46], [-0.16, -0.98 + flap], [0.02, -1.0 + flap], [0.28, -0.62]]);
+        fill([[0.28, -0.6], [0.36, -1.04 + flap], [0.52, -0.98 + flap], [0.5, -0.56]]);
+        ctx.globalCompositeOperation = 'destination-out';
+        ball(0.4, -0.42, 0.075, 0.075);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.restore();
+        patch(false);
+        hind(0);
+        front(0.5);
+      }
+
+      function glyph(total, top, bottom, left, right) {
+        if (total > 0.86) return '@';
+        if (total > 0.7) return '#';
+        if (bottom - top > 0.45) return right - left > 0.3 ? '/' : left - right > 0.3 ? '\\' : 'o';
+        if (top - bottom > 0.45) return right - left > 0.3 ? '\\' : left - right > 0.3 ? '/' : '"';
+        return total > 0.5 ? '%' : total > 0.32 ? '+' : total > 0.2 ? ':' : '.';
+      }
+
+      const hash = (x, y) => {
+        const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+        return h - Math.floor(h);
+      };
+
+      const [FONT, COAT, PATCH, GROUND] = [8, '#ffffff', '#e39a55', '#6b655f'];
+      const [SUB_X, SUB_Y] = [2, 4]; // pedaços de cada letra, para ler o contorno
+      const canvas = byId('run');
+      const stencil = document.createElement('canvas');
+
+      function drawRun(time) {
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        const { width, height } = canvas.getBoundingClientRect();
+        if (!width) return;
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.font = `${FONT}px Consolas, monospace`;
+        ctx.textBaseline = 'top';
+        const cw = ctx.measureText('@').width;
+        const ch = FONT * 1.08;
+        const [cols, rows] = [Math.floor(width / cw), Math.floor(height / ch)];
+        const put = (x, y, char, color) => {
+          if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+          // Some aos poucos nas pontas, para o chão não terminar num corte.
+          ctx.globalAlpha = Math.min(1, Math.min(x, cols - 1 - x) / (cols * 0.14));
+          ctx.fillStyle = color;
+          ctx.fillText(char, x * cw, y * ch);
+        };
+
+        const feet = rows - 3;
+        const shift = Math.floor(time * 34);
+        for (let y = feet; y < rows; y++) {
+          for (let x = 0; x < cols; x++) {
+            const h = hash(x + shift, y * 3 + 7);
+            if (h > 0.82) put(x, y, h > 0.97 ? '"' : h > 0.94 ? ',' : h > 0.88 ? '-' : '.', GROUND);
+          }
+        }
+
+        const unit = (rows - 4) / 2.3; // altura do ombro, em linhas
+        const wide = Math.ceil((unit * 3.6 * ch) / cw);
+        const tall = Math.ceil(unit * 2.7);
+        stencil.width = wide * SUB_X;
+        stencil.height = tall * SUB_Y;
+        const shape = stencil.getContext('2d', { willReadFrequently: true });
+        shape.setTransform((SUB_X * ch * unit) / cw, 0, 0, SUB_Y * unit, stencil.width * 0.48, stencil.height * 0.95);
+        drawNico(shape, time * 2.1);
+        const { data } = shape.getImageData(0, 0, stencil.width, stencil.height);
+        const [left, top] = [Math.round((cols - wide) / 2), Math.round(feet + 1 - tall * 0.95)];
+        for (let y = 0; y < tall; y++) {
+          for (let x = 0; x < wide; x++) {
+            let [t, b, l, r, red] = [0, 0, 0, 0, 0];
+            for (let sy = 0; sy < SUB_Y; sy++) {
+              for (let sx = 0; sx < SUB_X; sx++) {
+                const at = ((y * SUB_Y + sy) * stencil.width + x * SUB_X + sx) * 4;
+                const v = data[at + 3] / 255;
+                red += (v * data[at]) / 255;
+                if (sy < SUB_Y / 2) t += v;
+                else b += v;
+                if (sx < SUB_X / 2) l += v;
+                else r += v;
+              }
+            }
+            const total = (t + b) / 8;
+            if (total > 0.12) put(left + x, top + y, glyph(total, t / 4, b / 4, l / 4, r / 4), red > (t + b) / 2 ? PATCH : COAT);
+          }
+        }
+        // Poeira atrás das patas.
+        for (let i = 0; i < 7; i++) {
+          const age = (time * 2 + i / 7) % 1;
+          if (hash(i, Math.floor(time * 6)) > age) put(Math.round(left + wide * (0.26 - age * 0.26)), Math.round(feet - age * unit * 0.25 * hash(i, 3)), age < 0.4 ? '*' : '.', GROUND);
+        }
+      }
+
+      let frame = 0;
+      function run() {
+        cancelAnimationFrame(frame);
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return drawRun(3.1);
+        let last = 0;
+        const loop = (now) => {
+          if (document.body.className !== 'waiting') return;
+          frame = requestAnimationFrame(loop);
+          if (now - last < 31) return;
+          last = now;
+          drawRun(now / 1000);
+        };
+        frame = requestAnimationFrame(loop);
+      }
+
+      const WAITING = { saindo: 'Guardando tudo antes de sair…', atualizando: 'Preparando a atualização…' };
+
+      function waiting(text = 'Acordando a matilha…') {
+        document.body.className = 'waiting';
+        run();
         byId('steps').hidden = true;
         for (const step of ORDER) byId(step).hidden = true;
         byId('title').textContent = 'Matilha';
-        byId('text').textContent = 'Acordando a matilha…';
+        byId('text').textContent = text;
       }
 
       function go(step, problem = '') {
         const [title, text] = TEXTS[step];
+        document.body.className = '';
         byId('title').textContent = title;
         byId('text').textContent = text;
         byId('steps').hidden = false;
@@ -147,11 +372,13 @@
       // O main.mjs troca só o # quando o banco fica pronto: a página não recarrega.
       const start = () => {
         const step = location.hash.slice(1);
+        if (WAITING[step]) return waiting(WAITING[step]);
         if (step !== 'conta' && step !== 'empresa') return;
         onlyCompany = step === 'empresa';
         go(step);
       };
       addEventListener('hashchange', start);
+      run();
       start();
     </script>
   </body>
