@@ -5,6 +5,7 @@ directories:
   buildResources: assets
 files:
   - main.mjs
+  - backup.mjs
   - ports.mjs
   - preload.cjs
   - setup.html

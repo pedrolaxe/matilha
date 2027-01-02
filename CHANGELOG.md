@@ -5,6 +5,13 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.2.3] - 2027-01-01
+
+### Adicionado
+
+- Backup diário do app do Windows, na pasta `%APPDATA%\Matilha\db`: guarda os 30 mais recentes e avisa se falhar
+- O app do Windows aceita a pasta de planos do Harness, configurada no `config.json` dele
+
 ## [0.2.2] - 2027-01-01
 
 ### Segurança

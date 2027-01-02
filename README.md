@@ -107,7 +107,8 @@ O instalador vale só para o seu usuário, em `%LOCALAPPDATA%\Programs\matilha`,
 - Fechar a janela deixa a Matilha ligada no ícone perto do relógio, para as rotinas continuarem. Para desligar, clique nele com o botão direito → Sair.
 - **Configurações → Aplicativo** tem a opção "Iniciar com o Windows" e a versão instalada (a aba só aparece dentro do app).
 - Os dados ficam em `~/.matilha/app`, separados do `pnpm dev`, e continuam lá se você desinstalar. O `config.json` dessa pasta tem as chaves: sem ele, o banco não abre.
-- O app não faz backup sozinho: use Configurações → Banco de dados → Exportar.
+- Com o app ligado, ele faz um backup por dia em `%APPDATA%\Matilha\db` (`matilha-<data>.ndjson.gz`, os 30 mais recentes). Para restaurar, use Configurações → Banco de dados → Importar. Guarde também o `config.json`: sem a chave dele, os tokens das integrações não abrem em outra instalação.
+- Para o plugin do Harness, acrescente ao `config.json`, com o app fechado: `"harness": { "plansDir": "C:/caminho/dos/planos", "tenants": "slug-da-empresa" }`.
 
 ## Testes
 

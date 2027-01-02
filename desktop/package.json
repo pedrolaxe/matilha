@@ -1,7 +1,7 @@
 {
   "name": "matilha",
   "productName": "Matilha",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Matilha: pessoas e agentes de IA no mesmo workspace",
   "author": "Pedro Laxe",
   "license": "MIT",
@@ -12,6 +12,7 @@
   "scripts": {
     "server": "node scripts/build-server.mjs",
     "start": "electron .",
+    "test": "node --test backup.test.mjs",
     "dist": "node scripts/build-server.mjs && electron-builder --win nsis"
   },
   "devDependencies": {

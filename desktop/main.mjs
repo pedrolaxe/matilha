@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { backupToday } from './backup.mjs';
 import { API_PORT, API_URL, PG_PORT, WEB_ORIGIN, WEB_PORT } from './ports.mjs';
 
 const SERVER = app.isPackaged ? join(process.resourcesPath, 'server.asar') : join(import.meta.dirname, 'build/server');
@@ -16,6 +17,7 @@ const ICON = join(import.meta.dirname, 'assets/icon.png');
 const HIDDEN = '--hidden';
 const LOG_BYTES = 5 * 1024 * 1024;
 const START_MS = 90_000;
+const BACKUP_CHECK_MS = 60 * 60 * 1000;
 
 const fromServer = (file) => import(pathToFileURL(join(SERVER, file)).href);
 
@@ -30,7 +32,10 @@ const children = new Map();
 
 // ───────────── Configuração ─────────────
 
-/** Senhas e chaves deste computador, criadas na primeira vez. */
+/**
+ * Senhas e chaves deste computador, criadas na primeira vez. Quem usa a Harness Central põe também, à mão,
+ * `"harness": { "plansDir": "pasta dos planos", "tenants": "slugs, separados por vírgula" }`.
+ */
 function loadConfig() {
   const file = join(HOME, 'config.json');
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
@@ -59,6 +64,7 @@ function serverEnv(config) {
     API_PORT: String(API_PORT),
     API_HOST: '127.0.0.1',
     WEB_ORIGIN,
+    ...(config.harness && { HARNESS_PLANS_DIR: config.harness.plansDir, HARNESS_TENANTS: config.harness.tenants }),
   };
 }
 
@@ -123,6 +129,33 @@ function fail(error) {
   log?.write(`${new Date().toISOString()} ERRO ${error.stack ?? error}\n`);
   dialog.showErrorBox('A Matilha não conseguiu continuar', `${error.message}\n\nDetalhes em ${join(HOME, 'matilha.log')}`);
   app.quit();
+}
+
+// ───────────── Backup ─────────────
+
+/** Um por dia, com o app ligado: confere ao abrir e de hora em hora. Falhar não derruba a Matilha, mas avisa. */
+async function keepBackups(env) {
+  const { checkFile, defaultBackupDir, exportDatabase, keyIdOf } = await fromServer('api/dist/backup/database-dump.js');
+  // Com outra pasta de dados (testes), os backups ficam nela, e não junto dos de verdade.
+  const dir = process.env.BACKUP_DIR || (process.env.MATILHA_APP_HOME ? join(HOME, 'db') : defaultBackupDir());
+  const write = async (file) => {
+    await exportDatabase(env.DATABASE_URL, file, { keyId: keyIdOf(env.APP_ENCRYPTION_KEY) });
+    await checkFile(file); // relê tudo: pega arquivo cortado no meio
+  };
+  let warned = false;
+  while (!quitting) {
+    try {
+      const file = await backupToday({ dir, write });
+      if (file) log.write(`${new Date().toISOString()} backup: ${file}\n`);
+      warned = false;
+    } catch (error) {
+      if (quitting) return;
+      log.write(`${new Date().toISOString()} backup falhou: ${error.stack}\n`);
+      if (!warned) new Notification({ title: 'O backup de hoje falhou', body: `A Matilha tenta de novo em uma hora. Detalhes em ${join(HOME, 'matilha.log')}`, icon: ICON }).show();
+      warned = true;
+    }
+    await sleep(BACKUP_CHECK_MS, undefined, { ref: false });
+  }
 }
 
 // ───────────── Janela e bandeja ─────────────
@@ -301,6 +334,7 @@ async function boot() {
   ready = true;
   log.write(`${new Date().toISOString()} no ar: ${WEB_ORIGIN} e ${API_URL}\n`);
   open({ url: WEB_ORIGIN });
+  void keepBackups(env).catch((error) => log.write(`backup: ${error.stack}\n`));
 }
 
 app.setAppUserModelId('app.matilha.desktop');
