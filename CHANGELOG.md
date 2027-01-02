@@ -5,6 +5,8 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
 ### Adicionado
 
 - App do Windows mostra um alerta quando há uma versão nova: dá para baixar ali mesmo, ver o andamento e reiniciar para aplicar. O aviso também fica no menu, em Configurações → Aplicativo e no ícone perto do relógio
