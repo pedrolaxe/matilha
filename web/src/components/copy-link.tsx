@@ -4,7 +4,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 
-/** Link de convite com botão de copiar (ainda não enviamos e-mail). */
+/** Link de convite com botão de copiar. */
 export function CopyLink({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   return (

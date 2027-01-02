@@ -59,6 +59,8 @@ export interface Invite {
   expiresAt: string;
   createdAt: string;
   link?: string;
+  /** Só na nuvem: o convite também foi por e-mail. */
+  emailed?: boolean;
 }
 
 export interface Channel {
@@ -294,7 +296,7 @@ export interface AdminTenant {
 
 export interface CreatedTenant {
   tenant: AdminTenant;
-  owner: { email: string; status: "added" | "invited"; link?: string };
+  owner: { email: string; status: "added" | "invited"; link?: string; emailed?: boolean };
 }
 
 export interface JsonSchemaField {

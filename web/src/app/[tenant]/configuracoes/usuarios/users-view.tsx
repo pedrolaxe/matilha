@@ -33,6 +33,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { UserAvatar } from "@/components/avatars";
 import { CopyLink } from "@/components/copy-link";
+import { inviteHint, IS_CLOUD } from "@/lib/pro";
 import { RoleSelect } from "@/components/role-select";
 import { SettingsPage } from "@/components/workspace/settings-page";
 import { useTenantApi, useTenantQuery, useWorkspace } from "@/components/workspace/workspace-context";
@@ -230,12 +231,12 @@ function InviteDialog() {
   const invalidate = useInvalidateTeam();
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<MemberRole>("DEV");
-  const [link, setLink] = useState<string | null>(null);
+  const [invite, setInvite] = useState<Invite | null>(null);
 
   const create = useMutation({
     mutationFn: (email: string) => call<Invite>("/team/invites", { method: "POST", body: { email, role } }),
-    onSuccess: (invite) => {
-      setLink(invite.link ?? null);
+    onSuccess: (created) => {
+      setInvite(created);
       return invalidate();
     },
     onError: (e) => toast.error(e.message),
@@ -244,7 +245,7 @@ function InviteDialog() {
   function onOpenChange(next: boolean) {
     setOpen(next);
     if (!next) {
-      setLink(null);
+      setInvite(null);
       setRole("DEV");
       create.reset();
     }
@@ -260,14 +261,16 @@ function InviteDialog() {
         <DialogHeader>
           <DialogTitle>Convidar para {workspace.tenant.name}</DialogTitle>
           <DialogDescription>
-            {link
-              ? "Envie este link para a pessoa. Ele vale por 7 dias e só pode ser usado uma vez."
-              : "Gere um link de convite com o papel da pessoa na equipe."}
+            {invite
+              ? inviteHint(invite.email, invite.emailed)
+              : IS_CLOUD
+                ? "A pessoa recebe o convite por e-mail, com o papel dela na equipe."
+                : "Gere um link de convite com o papel da pessoa na equipe."}
           </DialogDescription>
         </DialogHeader>
-        {link ? (
+        {invite ? (
           <>
-            <CopyLink value={link} />
+            {invite.link && <CopyLink value={invite.link} />}
             <DialogFooter>
               <Button onClick={() => onOpenChange(false)}>Pronto</Button>
             </DialogFooter>
@@ -292,7 +295,7 @@ function InviteDialog() {
               <DialogFooter>
                 <Button type="submit" disabled={create.isPending}>
                   {create.isPending && <Spinner data-icon="inline-start" />}
-                  Gerar link
+                  {IS_CLOUD ? "Enviar convite" : "Gerar link"}
                 </Button>
               </DialogFooter>
             </FieldGroup>

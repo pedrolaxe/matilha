@@ -32,6 +32,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { CopyLink } from "@/components/copy-link";
+import { inviteHint } from "@/lib/pro";
 import { FullPageSpinner } from "@/app/root-redirect";
 import { api } from "@/lib/api";
 import { homePath, useSession } from "@/lib/session";
@@ -89,7 +90,7 @@ function TenantsTable() {
   const tenants = useQuery({ queryKey: ["admin", "tenants"], queryFn: () => api<AdminTenant[]>("/admin/tenants") });
   const usage = useQuery({ queryKey: ["admin", "llm", "usage"], queryFn: () => api<TenantUsage[]>("/admin/llm/usage") });
   const spent = new Map((usage.data ?? []).map((u) => [u.tenantId, u.costUsd]));
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
+  const [invite, setInvite] = useState<Invite | null>(null);
   const [invitingFor, setInvitingFor] = useState<AdminTenant | null>(null);
   const [deleting, setDeleting] = useState<AdminTenant | null>(null);
 
@@ -189,18 +190,18 @@ function TenantsTable() {
       <InviteOwnerDialog
         tenant={invitingFor}
         onClose={() => setInvitingFor(null)}
-        onInvited={(link) => {
+        onInvited={(created) => {
           setInvitingFor(null);
-          setInviteLink(link);
+          setInvite(created);
         }}
       />
-      <InviteLinkDialog link={inviteLink} onClose={() => setInviteLink(null)} />
+      <InviteLinkDialog invite={invite} onClose={() => setInvite(null)} />
       {deleting && <DeleteTenantDialog key={deleting.id} tenant={deleting} onClose={() => setDeleting(null)} />}
     </>
   );
 }
 
-/** Convidar um novo dono para a empresa: gera o link de convite (não manda e-mail). */
+/** Convidar um novo dono para a empresa: gera o link de convite (na nuvem, também manda por e-mail). */
 function InviteOwnerDialog({
   tenant,
   onClose,
@@ -208,12 +209,12 @@ function InviteOwnerDialog({
 }: {
   tenant: AdminTenant | null;
   onClose: () => void;
-  onInvited: (link: string | null) => void;
+  onInvited: (invite: Invite) => void;
 }) {
   const invite = useMutation({
     mutationFn: (email: string) =>
       api<Invite>(`/admin/tenants/${tenant!.id}/invites`, { method: "POST", body: { email, role: "OWNER" } }),
-    onSuccess: (data) => onInvited(data.link ?? null),
+    onSuccess: onInvited,
     onError: (e) => toast.error(e.message),
   });
 
@@ -305,15 +306,15 @@ function DeleteTenantDialog({ tenant, onClose }: { tenant: AdminTenant; onClose:
   );
 }
 
-function InviteLinkDialog({ link, onClose }: { link: string | null; onClose: () => void }) {
+function InviteLinkDialog({ invite, onClose }: { invite: Invite | null; onClose: () => void }) {
   return (
-    <Dialog open={link !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={invite !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Link de convite</DialogTitle>
-          <DialogDescription>Envie para a pessoa. Vale por 7 dias e só pode ser usado uma vez.</DialogDescription>
+          <DialogDescription>{invite && inviteHint(invite.email, invite.emailed)}</DialogDescription>
         </DialogHeader>
-        {link && <CopyLink value={link} />}
+        {invite?.link && <CopyLink value={invite.link} />}
       </DialogContent>
     </Dialog>
   );
@@ -357,7 +358,7 @@ function CreateTenantDialog() {
             {result
               ? result.owner.status === "added"
                 ? `${result.owner.email} já tinha conta e entrou como dono.`
-                : `Envie o link para ${result.owner.email} criar a conta de dono.`
+                : inviteHint(result.owner.email, result.owner.emailed)
               : "A empresa já nasce com o canal #general."}
           </DialogDescription>
         </DialogHeader>

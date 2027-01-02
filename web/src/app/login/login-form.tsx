@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
+import { IS_CLOUD } from "@/lib/pro";
 import { homePath, useSession } from "@/lib/session";
 import { PasswordInput } from "@/components/password-input";
 
@@ -74,7 +76,8 @@ function SignIn({ onChangePassword }: { onChangePassword: () => void }) {
             </Button>
           </FieldGroup>
         </form>
-      <footer className="flex justify-center">
+      <footer className="flex flex-wrap justify-center">
+        {IS_CLOUD && <ForgotPasswordLink />}
         <Button type="button" variant="link" size="sm" onClick={onChangePassword}>
           Alterar senha
         </Button>
@@ -83,9 +86,18 @@ function SignIn({ onChangePassword }: { onChangePassword: () => void }) {
   );
 }
 
+/** A página só existe na nuvem, que manda e-mail. */
+function ForgotPasswordLink() {
+  return (
+    <Link href="/login/esqueci" className={buttonVariants({ variant: "link", size: "sm" })}>
+      Esqueci a senha
+    </Link>
+  );
+}
+
 /**
  * Trocar a senha sem estar logado: e-mail + senha atual + nova. Entra em seguida.
- * Quem esqueceu a senha precisa do administrador (ainda não há e-mail de recuperação).
+ * Quem esqueceu a senha: na nuvem, recebe um e-mail; no computador, não há envio e precisa do administrador.
  */
 function ChangePassword({ onBack }: { onBack: () => void }) {
   const { signInWithToken } = useSession();
@@ -153,7 +165,11 @@ function ChangePassword({ onBack }: { onBack: () => void }) {
         <Button type="button" variant="link" size="sm" onClick={onBack}>
           Voltar para o login
         </Button>
-        <p className="text-center text-xs text-muted-foreground">Esqueceu a senha? Fale com o administrador da plataforma.</p>
+        {IS_CLOUD ? (
+          <ForgotPasswordLink />
+        ) : (
+          <p className="text-center text-xs text-muted-foreground">Esqueceu a senha? Fale com o administrador da plataforma.</p>
+        )}
       </footer>
     </div>
   );

@@ -1,6 +1,13 @@
 /** Esta é a Matilha hospedada (o build de lá define a variável): nela não existe o que é do computador. */
 export const IS_CLOUD = process.env.NEXT_PUBLIC_MATILHA_CLOUD === "1";
 
+/** O que dizer junto do link de convite. Na nuvem, ele também vai por e-mail. */
+export function inviteHint(email: string, emailed?: boolean) {
+  if (emailed) return `Enviamos o convite para ${email}. Se não chegar, mande este link: ele vale por 7 dias e só pode ser usado uma vez.`;
+  const hint = `Envie este link para ${email}. Ele vale por 7 dias e só pode ser usado uma vez.`;
+  return IS_CLOUD ? `O e-mail não saiu. ${hint}` : hint;
+}
+
 export interface ProCompany {
   id: string;
   name: string;
