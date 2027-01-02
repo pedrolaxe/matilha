@@ -188,6 +188,16 @@ describe('Matilha Pro: levar uma empresa para a nuvem (e2e)', { timeout: 30_000 
     expect(await state()).toEqual({ status: 'ACTIVE', link: null });
   });
 
+  it('resposta perdida e a nuvem recusa dizer se chegou: continua parada', async () => {
+    answers['/'] = (req) => req.socket.destroy();
+    for (const status of [429, 410, 400]) {
+      answers['/links'] = (_req, _body, res) => json(res, status, { message: 'agora não' });
+      await activate().expect(502);
+      expect(await state()).toMatchObject({ status: 'SUSPENDED', link: { slug: null } });
+      await api().delete(`/api/admin/pro/${tenantId}`).set(auth()).expect(204);
+    }
+  });
+
   it('sem resposta nenhuma: fica parada até conferir, para não funcionar nos dois lugares', async () => {
     answers['/'] = (req) => req.socket.destroy();
     answers['/links'] = (req) => req.socket.destroy();

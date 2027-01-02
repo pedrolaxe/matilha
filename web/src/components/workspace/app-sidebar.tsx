@@ -53,6 +53,7 @@ import { AgentAvatar, initials, UserAvatar } from "@/components/avatars";
 import { useSession } from "@/lib/session";
 import { ROLE_LABEL, type Agent, type Sidebar as SidebarData, type TeamMember } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { AppUpdateItem } from "./app-update";
 import { BrowseChannelsDialog, CreateChannelDialog } from "./channel-dialogs";
 import { NewSectionItem, SectionMenu } from "./section-menu";
 import { useTenantQuery, useWorkspace } from "./workspace-context";
@@ -96,6 +97,7 @@ export function AppSidebar() {
 
       <SidebarFooter className="border-t">
         <SidebarMenu>
+          <AppUpdateItem />
           {footer.map((item) => (
             <NavItem key={item.href} {...item} active={pathname.startsWith(item.href)} />
           ))}

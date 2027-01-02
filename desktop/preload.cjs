@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 if (location.protocol === 'file:' || location.hostname === '127.0.0.1') contextBridge.exposeInMainWorld('matilha', {
   getInfo: () => ipcRenderer.invoke('app:info'),
   setAutostart: (enabled) => ipcRenderer.invoke('autostart:set', enabled),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
   openCloud: (url) => ipcRenderer.invoke('cloud:open', url),
   configure: (input) => ipcRenderer.invoke('setup:configure', input),
   finishSetup: (options) => ipcRenderer.invoke('setup:finish', options),

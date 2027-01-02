@@ -5,6 +5,21 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+### Adicionado
+
+- App do Windows mostra um alerta quando há uma versão nova: dá para baixar ali mesmo, ver o andamento e reiniciar para aplicar. O aviso também fica no menu, em Configurações → Aplicativo e no ícone perto do relógio
+- Quem usa a Matilha na nuvem recebe a versão nova já baixada: é só reiniciar para aplicar
+- Antes de uma versão nova mexer no banco, o app guarda um backup à parte (`antes-de-atualizar-*`, os 5 últimos)
+
+### Alterado
+
+- O instalador pede para o app se fechar sozinho antes de atualizar por cima, em vez de encerrá-lo à força
+
+### Segurança
+
+- Se a nuvem não disser se a empresa chegou, ela continua parada neste computador, em vez de poder funcionar nos dois lugares
+- O log do app não guarda mais o endereço da página que não abriu, que podia ser um link de convite
+
 ## [0.3.0] - 2027-01-01
 
 ### Adicionado

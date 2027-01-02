@@ -13,6 +13,7 @@ import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
+const UNKNOWN = 'A nuvem não respondeu, e não deu para saber se a empresa chegou. Ela fica parada aqui até você conferir, no painel do super admin.';
 const CALL_MS = 20_000;
 const SEND_MS = 15 * 60_000;
 const OPEN = { in: ['QUEUED', 'RUNNING'] as ('QUEUED' | 'RUNNING')[] };
@@ -94,12 +95,13 @@ export class ProService {
       const dir = await mkdtemp(join(tmpdir(), 'matilha-'));
       try {
         const file = join(dir, 'empresa.ndjson.gz');
-        await exportCompany(this.config.get('DATABASE_URL', { infer: true }), file, { tenantId, ownerId, reseal: (s) => this.reseal(s, key) });
+        try {
+          await exportCompany(this.config.get('DATABASE_URL', { infer: true }), file, { tenantId, ownerId, reseal: (s) => this.reseal(s, key) });
+        } catch (e) {
+          await this.unpark(tenantId); // nada saiu daqui
+          throw e;
+        }
         return await this.send(tenantId, file, code, key);
-      } catch (e) {
-        // Sem resposta da nuvem, a empresa continua parada: voltar agora poderia deixá-la viva nos dois lugares.
-        if (!(e instanceof BadGatewayException)) await this.unpark(tenantId);
-        throw e;
       } finally {
         await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       }
@@ -153,6 +155,7 @@ export class ProService {
     ]);
   }
 
+  /** Só volta a funcionar aqui com a certeza de que não chegou; na dúvida, fica parada para não viver nos dois lugares. */
   private async send(tenantId: string, file: string, code: string, key: Buffer) {
     let arrival: z.infer<typeof arrivalSchema> | null;
     try {
@@ -162,11 +165,20 @@ export class ProService {
         timeout: SEND_MS,
       });
     } catch (e) {
-      if (e instanceof Refused) throw this.toHttp(e);
+      if (e instanceof Refused) {
+        await this.unpark(tenantId);
+        throw this.toHttp(e);
+      }
       // Pode ter chegado inteira e só a resposta ter se perdido.
       this.logger.warn(`envio sem resposta: ${(e as Error).message}`);
-      arrival = await this.confirm(key);
-      if (!arrival) throw new ConflictException('O envio foi interrompido. Nada mudou: confira a internet e tente de novo.');
+      arrival = await this.confirm(key).catch((error: unknown) => {
+        // Recusou responder (ex.: tentativas demais): também não diz se chegou.
+        throw error instanceof BadGatewayException ? error : new BadGatewayException(UNKNOWN);
+      });
+      if (!arrival) {
+        await this.unpark(tenantId);
+        throw new ConflictException('O envio foi interrompido. Nada mudou: confira a internet e tente de novo.');
+      }
     }
     return this.arrived(tenantId, arrival);
   }
@@ -184,7 +196,7 @@ export class ProService {
     } catch (e) {
       if (e instanceof Refused && e.status === 404) return null;
       if (e instanceof Refused) throw this.toHttp(e);
-      throw new BadGatewayException('A nuvem não respondeu, e não deu para saber se a empresa chegou. Ela fica parada aqui até você conferir, no painel do super admin.');
+      throw new BadGatewayException(UNKNOWN);
     }
   }
 
@@ -223,7 +235,8 @@ export class ProService {
     const json = (await response.json().catch(() => null)) as { message?: unknown } | null;
     if (response.ok) return schema.parse(json);
     const message = typeof json?.message === 'string' ? json.message : `A nuvem respondeu ${response.status}`;
-    if (response.status < 500) throw new Refused(response.status, message);
+    // 408: o caminho desistiu de esperar, o que não diz nada sobre a nuvem.
+    if (response.status < 500 && response.status !== 408) throw new Refused(response.status, message);
     throw new Error(message);
   }
 }

@@ -3,7 +3,8 @@ import { mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NAME = /^matilha-(\d{8})-\d{6}\.ndjson\.gz$/;
-const PARTIAL = /^matilha-\d{8}-\d{6}\.ndjson\.gz\.partial$/;
+const PARTIAL = /^(matilha|antes-de-atualizar)-\d{8}-\d{6}\.ndjson\.gz\.partial$/;
+const BEFORE_UPDATE = /^antes-de-atualizar-\d{8}-\d{6}\.ndjson\.gz$/;
 export const KEEP = 30;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -19,7 +20,17 @@ export async function backupToday({ dir, write, now = new Date(), keep = KEEP })
   const files = readdirSync(dir);
   if (files.some((file) => NAME.exec(file)?.[1] === dayOf(now))) return undefined;
   for (const file of files) if (PARTIAL.test(file)) rmSync(join(dir, file), { force: true }); // o app fechou no meio
-  const file = join(dir, `matilha-${dayOf(now)}-${timeOf(now)}.ndjson.gz`);
+  return save({ dir, prefix: 'matilha', pattern: NAME, write, now, keep });
+}
+
+/** O banco como estava antes de uma versão nova mexer nele. Não conta como o do dia. */
+export function backupBeforeUpdate({ dir, write, now = new Date(), keep = 5 }) {
+  mkdirSync(dir, { recursive: true });
+  return save({ dir, prefix: 'antes-de-atualizar', pattern: BEFORE_UPDATE, write, now, keep });
+}
+
+async function save({ dir, prefix, pattern, write, now, keep }) {
+  const file = join(dir, `${prefix}-${dayOf(now)}-${timeOf(now)}.ndjson.gz`);
   const partial = `${file}.partial`;
   try {
     await write(partial);
@@ -28,7 +39,7 @@ export async function backupToday({ dir, write, now = new Date(), keep = KEEP })
     rmSync(partial, { force: true });
     throw error;
   }
-  const old = readdirSync(dir).filter((name) => NAME.test(name)).sort().reverse().slice(keep);
+  const old = readdirSync(dir).filter((name) => pattern.test(name)).sort().reverse().slice(keep);
   for (const name of old) rmSync(join(dir, name), { force: true });
   return file;
 }

@@ -48,6 +48,8 @@ jobs:
           pnpm --dir desktop install --frozen-lockfile
       - name: Testes da API
         run: pnpm --filter api test
+      - name: Testes do app
+        run: pnpm --dir desktop test
       - name: Montar o instalador
         run: pnpm --dir desktop dist
       - name: Publicar na release

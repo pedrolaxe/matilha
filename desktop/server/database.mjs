@@ -26,6 +26,12 @@ export async function prepare(url) {
   });
 }
 
+/** Já há dados aqui? (um banco recém-criado não tem nem as tabelas) */
+export const hasData = (url) => withPrisma(url, async (prisma) => (await prisma.$queryRaw`select to_regclass('public."User"') is not null as ok`)[0].ok);
+
+/** Alguma empresa deste computador foi para a nuvem. */
+export const hasCloudCompany = (url) => withPrisma(url, async (prisma) => (await prisma.cloudLink.count({ where: { slug: { not: null } } })) > 0);
+
 /** Problema num campo: a mensagem é para a pessoa, e `step` é a etapa onde ele está. */
 export class SetupError extends Error {
   constructor(step, message) {

@@ -9,6 +9,7 @@ import { FullPageSpinner } from "@/app/root-redirect";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import type { Workspace } from "@/lib/types";
+import { AppUpdateAlert } from "./app-update";
 import { AppSidebar } from "./app-sidebar";
 import { isAdminRole, WorkspaceProvider } from "./workspace-context";
 import { RealtimeProvider } from "./realtime-provider";
@@ -55,6 +56,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <AppSidebar />
             {/* O conteúdo é um painel arredondado sobre a moldura, que tem a cor da barra lateral. */}
             <SidebarInset className="min-h-0 min-w-0 md:my-2 md:mr-2 md:overflow-hidden md:rounded-xl md:border md:shadow-sm md:peer-data-[state=collapsed]:ml-2">
+              <AppUpdateAlert />
               {children}
             </SidebarInset>
           </SidebarProvider>

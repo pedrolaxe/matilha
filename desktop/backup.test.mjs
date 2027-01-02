@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { backupToday } from './backup.mjs';
+import { backupBeforeUpdate, backupToday } from './backup.mjs';
 
 let dir;
 beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'matilha-backup-'))));
@@ -40,4 +40,10 @@ test('falhou: não sobra arquivo pela metade, os antigos ficam e tenta de novo n
   writeFileSync(join(dir, 'matilha-20270102-080000.ndjson.gz.partial'), 'metade');
   assert.ok(await backupToday({ dir, write, now: at(2, 10), keep: 1 }));
   assert.deepEqual(readdirSync(dir), ['matilha-20270102-100000.ndjson.gz']);
+});
+
+test('antes de atualizar: guarda à parte, sem contar como o do dia', async () => {
+  for (let day = 1; day <= 4; day++) await backupBeforeUpdate({ dir, write, now: at(day), keep: 2 });
+  assert.ok(await backupToday({ dir, write, now: at(4, 10) }));
+  assert.deepEqual(readdirSync(dir).sort(), ['antes-de-atualizar-20270103-090000.ndjson.gz', 'antes-de-atualizar-20270104-090000.ndjson.gz', 'matilha-20270104-100000.ndjson.gz']);
 });

@@ -1,14 +1,16 @@
 // App da Matilha para Windows: liga o Postgres embutido, a API e o front, e mostra a janela.
 // Fechar a janela deixa tudo ligado na bandeja, senão as rotinas dos agentes parariam.
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, session, shell, utilityProcess } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, ipcMain, nativeImage, net, session, shell, utilityProcess } from 'electron';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { backupToday } from './backup.mjs';
+import { backupBeforeUpdate, backupToday } from './backup.mjs';
 import { API_PORT, API_URL, CLOUD_ORIGIN, PG_PORT, WEB_ORIGIN, WEB_PORT } from './ports.mjs';
+import { downloadUpdate, findUpdate, isIntact } from './update.mjs';
 
 const SERVER = app.isPackaged ? join(process.resourcesPath, 'server.asar') : join(import.meta.dirname, 'build/server');
 const HOME = process.env.MATILHA_APP_HOME || join(homedir(), '.matilha', 'app');
@@ -17,6 +19,10 @@ const ICON = join(import.meta.dirname, 'assets/icon.png');
 /** Existe quando a janela deve abrir na nuvem. */
 const USE_CLOUD = join(HOME, 'usar-nuvem');
 const HIDDEN = '--hidden';
+/** O instalador chama o app com isto para ele se fechar direito antes de ser trocado. */
+const QUIT = '--quit';
+const LAST_VERSION = join(HOME, 'versao');
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
 const LOG_BYTES = 5 * 1024 * 1024;
 const START_MS = 90_000;
 const BACKUP_CHECK_MS = 60 * 60 * 1000;
@@ -30,6 +36,13 @@ let postgres;
 let page = { file: SETUP };
 let ready = false;
 let quitting = false;
+/** Versão nova: { version, status: 'available' | 'downloading' | 'ready', percent?, installer? }. */
+let update;
+let checking;
+let downloading;
+let askedFor;
+let installOnExit;
+let hasCloudCompany = async () => false;
 const children = new Map();
 
 // ───────────── Configuração ─────────────
@@ -136,15 +149,34 @@ function fail(error) {
 
 // ───────────── Backup ─────────────
 
+async function backupOptions(env) {
+  const { checkFile, defaultBackupDir, exportDatabase, keyIdOf } = await fromServer('api/dist/backup/database-dump.js');
+  return {
+    // Com outra pasta de dados (testes), os backups ficam nela, e não junto dos de verdade.
+    dir: process.env.BACKUP_DIR || (process.env.MATILHA_APP_HOME ? join(HOME, 'db') : defaultBackupDir()),
+    write: async (file) => {
+      await exportDatabase(env.DATABASE_URL, file, { keyId: keyIdOf(env.APP_ENCRYPTION_KEY) });
+      await checkFile(file); // relê tudo: pega arquivo cortado no meio
+    },
+  };
+}
+
+/** Primeira vez desta versão com dados de outra: guarda o banco antes de as migrações mexerem nele. */
+async function saveBeforeUpdate(env, database) {
+  const last = existsSync(LAST_VERSION) ? readFileSync(LAST_VERSION, 'utf8') : undefined;
+  if (last === app.getVersion() || !(await database.hasData(env.DATABASE_URL))) return;
+  try {
+    const file = await backupBeforeUpdate(await backupOptions(env));
+    log.write(`${new Date().toISOString()} atualizada para ${app.getVersion()}; backup: ${file}\n`);
+  } catch (error) {
+    // Cada migração é tudo ou nada: sem o backup, ainda assim o banco não fica pela metade.
+    log.write(`${new Date().toISOString()} backup antes de atualizar falhou: ${error.stack}\n`);
+  }
+}
+
 /** Um por dia, com o app ligado: confere ao abrir e de hora em hora. Falhar não derruba a Matilha, mas avisa. */
 async function keepBackups(env) {
-  const { checkFile, defaultBackupDir, exportDatabase, keyIdOf } = await fromServer('api/dist/backup/database-dump.js');
-  // Com outra pasta de dados (testes), os backups ficam nela, e não junto dos de verdade.
-  const dir = process.env.BACKUP_DIR || (process.env.MATILHA_APP_HOME ? join(HOME, 'db') : defaultBackupDir());
-  const write = async (file) => {
-    await exportDatabase(env.DATABASE_URL, file, { keyId: keyIdOf(env.APP_ENCRYPTION_KEY) });
-    await checkFile(file); // relê tudo: pega arquivo cortado no meio
-  };
+  const { dir, write } = await backupOptions(env);
   let warned = false;
   while (!quitting) {
     try {
@@ -159,6 +191,106 @@ async function keepBackups(env) {
     }
     await sleep(BACKUP_CHECK_MS, undefined, { ref: false });
   }
+}
+
+// ───────────── Atualização ─────────────
+
+/** Quem usa a nuvem recebe a versão nova já baixada; os outros, o aviso, e baixam quando quiserem. */
+const isPro = async () => existsSync(USE_CLOUD) || (await hasCloudCompany().catch(() => false));
+// Pela rede do Electron: respeita o proxy do Windows.
+const fromNet = (url, init) => net.fetch(url, init);
+
+/** Uma procura de cada vez. Só no app instalado: no desenvolvimento não há o que trocar. */
+function checkUpdate() {
+  checking ??= lookForUpdate().finally(() => (checking = undefined));
+  return checking;
+}
+
+async function lookForUpdate() {
+  if (!app.isPackaged || quitting || downloading) return;
+  const version = await findUpdate(app.getVersion(), { fetch: fromNet });
+  if (!version || downloading) return;
+  if (update?.version !== version) setUpdate({ version, status: 'available' });
+  if (update.status === 'available' && (await isPro())) await download();
+  else announce();
+}
+
+/** Baixa e confere; pronta, pergunta se reinicia. Um download de cada vez. */
+function download() {
+  downloading ??= fetchInstaller(update.version).finally(() => (downloading = undefined));
+  return downloading;
+}
+
+async function fetchInstaller(version) {
+  setUpdate({ version, status: 'downloading', percent: 0 });
+  try {
+    const installer = await downloadUpdate(version, { fetch: fromNet, dir: join(HOME, 'atualizacao'), onProgress: (percent) => (update.percent = percent) });
+    setUpdate({ version, status: 'ready', installer });
+  } catch (error) {
+    setUpdate({ version, status: 'available' });
+    throw error;
+  }
+  announce();
+}
+
+function setUpdate(next) {
+  update = next;
+  updateTray();
+}
+
+async function keepUpdated() {
+  while (!quitting) {
+    await checkUpdate().catch((error) => log.write(`${new Date().toISOString()} procurar atualização: ${error.message}\n`));
+    await sleep(UPDATE_CHECK_MS, undefined, { ref: false });
+  }
+}
+
+/**
+ * A página deste computador mostra o próprio alerta. Com a janela na nuvem, que não fala com o app, a pergunta é dele;
+ * sem janela, vai uma notificação. Uma vez para cada etapa da versão.
+ */
+function announce() {
+  const step = `${update.version} ${update.status}`;
+  if (askedFor === step || quitting) return;
+  const isReady = update.status === 'ready';
+  if (window?.isVisible()) {
+    if (window.webContents.getURL().startsWith(`${WEB_ORIGIN}/`)) return;
+    if (isReady) return void askRestart();
+  }
+  if (!isReady) askedFor = step;
+  const notice = new Notification({
+    title: isReady ? `Matilha ${update.version} pronta para instalar` : `Matilha ${update.version} disponível`,
+    body: isReady ? 'Abra a Matilha para reiniciar e atualizar.' : 'Abra a Matilha para baixar. Seus dados continuam como estão.',
+    icon: ICON,
+  });
+  notice.on('click', show);
+  notice.show();
+}
+
+async function askRestart() {
+  askedFor = `${update.version} ready`;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'info',
+    title: 'Matilha',
+    message: `A Matilha ${update.version} está pronta`,
+    detail: 'Reinicie para aplicar a atualização. Seus dados continuam como estão.',
+    buttons: ['Reiniciar agora', 'Depois'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) await installUpdate().catch(updateFailed);
+}
+
+/** Baixada: fecha tudo e instala. Senão, baixa. */
+async function installUpdate() {
+  if (!update || quitting) return;
+  if (update.status !== 'ready') return download();
+  if (!(await isIntact(update.installer))) {
+    setUpdate({ version: update.version, status: 'available' });
+    throw new Error('O arquivo da atualização mudou no disco.');
+  }
+  installOnExit = update.installer.file;
+  app.quit();
 }
 
 // ───────────── Janela e bandeja ─────────────
@@ -199,6 +331,7 @@ function show() {
   if (window.isMinimized()) window.restore();
   window.show();
   window.focus();
+  if (update?.status === 'ready') announce();
 }
 
 function openOutside(url) {
@@ -210,7 +343,8 @@ function open(target) {
   if (!window) return;
   const loading = target.url ? window.loadURL(target.url) : window.loadFile(target.file, { hash: target.hash });
   loading.catch((error) => {
-    log?.write(`janela: ${error.message}\n`); // navegação trocada no meio também cai aqui
+    // Navegação trocada no meio também cai aqui. Sem a mensagem: ela traz o endereço, que pode ser um link de convite.
+    log?.write(`janela: ${error.code ?? 'erro'} em ${target.url ? new URL(target.url).origin : 'configuração'}\n`);
     if (error.code !== 'ERR_ABORTED' && target === page && target.url?.startsWith(`${CLOUD_ORIGIN}/`)) void cloudFailed(target);
   });
 }
@@ -222,6 +356,7 @@ function useCloud(on, url = `${CLOUD_ORIGIN}/`) {
   if (on) writeFileSync(USE_CLOUD, '');
   else rmSync(USE_CLOUD, { force: true });
   updateTray();
+  if (on) void checkUpdate().catch(() => undefined); // passou a usar a nuvem: a versão nova já pode vir sozinha
   open({ url: on ? url : WEB_ORIGIN });
 }
 
@@ -255,13 +390,26 @@ function createTray() {
   tray.on('click', show);
 }
 
+const UPDATE_LABEL = {
+  available: (version) => `Baixar a versão ${version}`,
+  downloading: (version) => `Baixando a versão ${version}…`,
+  ready: (version) => `Reiniciar e atualizar para a ${version}`,
+};
+
+function updateFailed(error) {
+  log.write(`${new Date().toISOString()} atualização: ${error.message}\n`);
+  if (!quitting) new Notification({ title: 'Não deu para atualizar', body: 'Confira a internet e tente de novo.', icon: ICON }).show();
+}
+
 function updateTray() {
+  if (!tray || tray.isDestroyed()) return;
   const cloud = existsSync(USE_CLOUD);
   const change = { label: cloud ? 'Usar a Matilha deste computador' : 'Usar a Matilha da nuvem', enabled: ready, click: () => (useCloud(!cloud), show()) };
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir a Matilha', click: show },
       change,
+      ...(update ? [{ label: UPDATE_LABEL[update.status](update.version), enabled: update.status !== 'downloading', click: () => void installUpdate().catch(updateFailed) }] : []),
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() },
     ]),
@@ -277,6 +425,7 @@ function info() {
   const settings = app.getLoginItemSettings({ path: process.execPath, args: [HIDDEN] });
   return {
     version: app.getVersion(),
+    update: update ? { version: update.version, status: update.status, percent: update.percent ?? 0 } : null,
     // Desligado no Gerenciador de Tarefas também conta como desligado.
     autostart: { supported: app.isPackaged, enabled: settings.openAtLogin && settings.executableWillLaunchAtLogin },
   };
@@ -289,6 +438,18 @@ function setAutostart(enabled) {
 ipcMain.handle('app:info', (event) => {
   if (!fromWeb(event)) throw new Error('página não permitida');
   return info();
+});
+ipcMain.handle('update:check', async (event) => {
+  if (!fromWeb(event)) throw new Error('página não permitida');
+  await checkUpdate();
+  return info();
+});
+ipcMain.handle('update:install', async (event) => {
+  if (!fromWeb(event)) throw new Error('página não permitida');
+  await installUpdate().catch((error) => {
+    log.write(`${new Date().toISOString()} atualização: ${error.message}\n`);
+    throw error; // a página avisa
+  });
 });
 ipcMain.handle('cloud:open', (event, url) => {
   if (!fromWeb(event)) throw new Error('página não permitida');
@@ -365,7 +526,11 @@ async function boot() {
   postgres = await fromServer('scripts/local-pg.mjs');
   await postgres.start();
   const database = await fromServer('api/desktop/database.mjs');
+  await saveBeforeUpdate(env, database);
   const missing = await database.prepare(env.DATABASE_URL);
+  writeFileSync(LAST_VERSION, app.getVersion());
+  rmSync(join(HOME, 'atualizacao', `Matilha-Setup-${app.getVersion()}.exe`), { force: true }); // já instalado
+  hasCloudCompany = () => database.hasCloudCompany(env.DATABASE_URL);
   const setup = missing && runSetup(missing, (input) => database.configure(env.DATABASE_URL, input));
   const login = await setup?.configured;
 
@@ -380,13 +545,15 @@ async function boot() {
   log.write(`${new Date().toISOString()} no ar: ${WEB_ORIGIN} e ${API_URL}\n`);
   useCloud(existsSync(USE_CLOUD));
   void keepBackups(env).catch((error) => log.write(`backup: ${error.stack}\n`));
+  void keepUpdated();
 }
 
 app.setAppUserModelId('app.matilha.desktop');
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock() || process.argv.includes(QUIT)) app.quit();
 else {
   let reopening = false;
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    if (argv.includes(QUIT)) return app.quit();
     if (!quitting) return show();
     // Abriram de novo enquanto fechava: volta assim que o banco terminar de desligar.
     if (!reopening) app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== HIDDEN) });
@@ -405,6 +572,8 @@ else {
       .catch((error) => log?.write(`ao sair: ${error.stack}\n`))
       .finally(() => {
         stopped = true;
+        // Só agora, com o banco desligado: o instalador troca os arquivos e abre a versão nova.
+        if (installOnExit) spawn(installOnExit, ['/S', '--updated', '--force-run'], { cwd: HOME, detached: true, stdio: 'ignore' }).on('error', (error) => log?.write(`instalador: ${error.message}\n`)).unref();
         // Fora deste evento: sem API para esperar, o pedido chegaria com ele ainda aberto e seria ignorado.
         setTimeout(() => app.quit());
       });

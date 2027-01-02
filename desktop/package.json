@@ -12,7 +12,7 @@
   "scripts": {
     "server": "node scripts/build-server.mjs",
     "start": "electron .",
-    "test": "node --test backup.test.mjs",
+    "test": "node --test backup.test.mjs update.test.mjs",
     "dist": "node scripts/build-server.mjs && electron-builder --win nsis"
   },
   "devDependencies": {

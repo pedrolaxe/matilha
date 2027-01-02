@@ -1,25 +1,40 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MonitorIcon } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { SettingsPage } from "@/components/workspace/settings-page";
-import { useDesktop } from "@/lib/desktop";
+import { DESKTOP_KEY, useDesktop, useDesktopInfo, useInstallUpdate } from "@/lib/desktop";
 
-const KEY = ["desktop"];
+const UPDATE_TEXT = {
+  available: "Baixe por aqui e depois reinicie para aplicar. Seus dados continuam como estão.",
+  downloading: "Pode continuar usando: avisamos quando estiver pronta.",
+  ready: "Já está baixada: reinicie para aplicar. Seus dados continuam como estão.",
+};
 
 /** Opções do app instalado no Windows: valem para este computador, não para a empresa. */
 export function DesktopView() {
   const desktop = useDesktop();
   const queryClient = useQueryClient();
-  const info = useQuery({ queryKey: KEY, queryFn: () => desktop!.getInfo(), enabled: !!desktop });
+  const info = useDesktopInfo();
+  const install = useInstallUpdate();
+  const check = useMutation({
+    mutationFn: () => desktop!.checkUpdate(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(DESKTOP_KEY, next);
+      if (!next.update) toast.success("Você já está na versão mais recente.");
+    },
+    onError: () => toast.error("Não deu para procurar. Confira a internet e tente de novo."),
+  });
   const change = useMutation({
     mutationFn: (enabled: boolean) => desktop!.setAutostart(enabled),
     onSuccess: (next, wanted) => {
-      queryClient.setQueryData(KEY, next);
+      queryClient.setQueryData(DESKTOP_KEY, next);
       if (next.autostart.enabled !== wanted) toast.error("O Windows não aceitou a mudança.");
     },
     onError: () => toast.error("Não deu para mudar o início com o Windows."),
@@ -41,6 +56,9 @@ export function DesktopView() {
     );
   }
 
+  const update = info.data?.update;
+  const busy = check.isPending || update?.status === "downloading";
+
   return (
     <SettingsPage>
       <Field orientation="horizontal" className="max-w-2xl">
@@ -58,7 +76,26 @@ export function DesktopView() {
           onCheckedChange={(enabled) => change.mutate(enabled)}
         />
       </Field>
-      {info.data && <p className="text-sm text-muted-foreground">Versão {info.data.version}</p>}
+      {info.data && (
+        <Field orientation="horizontal" className="max-w-2xl">
+          <FieldContent>
+            <FieldTitle>{update ? `Versão ${update.version} disponível` : `Versão ${info.data.version}`}</FieldTitle>
+            <FieldDescription>
+              {update ? `Você está na ${info.data.version}. ${UPDATE_TEXT[update.status]}` : "A Matilha avisa quando sair uma versão nova."}
+            </FieldDescription>
+          </FieldContent>
+          {update && !busy ? (
+            <Button disabled={install.isPending} onClick={() => install.mutate()}>
+              {update.status === "ready" ? "Reiniciar e atualizar" : "Baixar"}
+            </Button>
+          ) : (
+            <Button variant="outline" disabled={busy} onClick={() => check.mutate()}>
+              {busy && <Spinner data-icon="inline-start" />}
+              {update ? `Baixando… ${update.percent}%` : "Procurar atualização"}
+            </Button>
+          )}
+        </Field>
+      )}
     </SettingsPage>
   );
 }
