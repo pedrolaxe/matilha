@@ -52,6 +52,8 @@ let downloading;
 let askedFor;
 let installOnExit;
 let hasCloudCompany = async () => false;
+/** Alguma empresa daqui está no Pro: o menu da bandeja oferece a nuvem. */
+let offersCloud = false;
 const children = new Map();
 
 // ───────────── Configuração ─────────────
@@ -336,6 +338,8 @@ function show() {
       void askQuit();
     });
     window.on('closed', () => (window = undefined));
+    // O Pro liga e desliga dentro da janela, e para chegar à bandeja é preciso sair dela.
+    window.on('blur', () => void refreshCloudOffer());
     open(page);
   }
   if (window.isMinimized()) window.restore();
@@ -403,6 +407,13 @@ function updateFailed(error) {
   if (!quitting) new Notification({ title: 'Não deu para atualizar', body: 'Confira a internet e tente de novo.', icon: ICON }).show();
 }
 
+async function refreshCloudOffer() {
+  const next = await hasCloudCompany().catch(() => offersCloud);
+  if (next === offersCloud || quitting) return;
+  offersCloud = next;
+  updateTray();
+}
+
 function updateTray() {
   if (!tray || tray.isDestroyed()) return;
   const cloud = existsSync(USE_CLOUD);
@@ -410,7 +421,7 @@ function updateTray() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Abrir a Matilha', click: show },
-      change,
+      ...(cloud || offersCloud ? [change] : []), // na nuvem, sempre há como voltar
       ...(update ? [{ label: UPDATE_LABEL[update.status](update.version), enabled: update.status !== 'downloading', click: () => void installUpdate().catch(updateFailed) }] : []),
       { type: 'separator' },
       { label: 'Sair', click: () => void askQuit() },
@@ -607,6 +618,7 @@ async function boot() {
   ready = true;
   log.write(`${new Date().toISOString()} no ar: ${WEB_ORIGIN} e ${API_URL}\n`);
   useCloud(existsSync(USE_CLOUD));
+  void refreshCloudOffer();
   void keepBackups(env).catch((error) => log.write(`backup: ${error.stack}\n`));
   void keepUpdated();
 }

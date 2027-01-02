@@ -11,6 +11,7 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ### Alterado
 
+- No ícone perto do relógio, "Usar a Matilha da nuvem" só aparece quando uma empresa deste computador está no Pro
 - Ao abrir o app do Windows, o Nico corre na tela com o logo e o nome da Matilha
 - Fechar a janela do app agora pede confirmação: dá para desligar tudo ou deixar a Matilha em segundo plano. Ao desligar, uma tela de espera fica até o banco e a aplicação fecharem direito
 
