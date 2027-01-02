@@ -5,6 +5,8 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 ### Adicionado
 
 - O super admin pode excluir uma empresa suspensa, com tudo o que é dela, no painel de empresas
