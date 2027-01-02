@@ -173,15 +173,20 @@ export async function importCompany(db: pg.Client, file: string, { tenantId, acc
   await db.query(`update "AgentRun" set status = 'CANCELLED', "finishedAt" = (now() at time zone 'utc') where "tenantId" = $1 and status in ('QUEUED', 'RUNNING')`, [tenantId]);
   await db.query(`update "EvalRun" set status = 'ERROR', "finishedAt" = (now() at time zone 'utc') where "tenantId" = $1 and status in ('QUEUED', 'RUNNING')`, [tenantId]);
   await db.query(`update "Message" set status = 'ERROR' where "tenantId" = $1 and status = 'STREAMING'`, [tenantId]);
+  // O cartão (texto) e a ação (args) vêm do arquivo e podem não combinar: ninguém aprova aqui o que foi pedido em outro lugar.
+  await db.query(
+    `update "ToolApproval" set status = 'FAILED', error = 'A empresa mudou de lugar antes da decisão. Peça de novo ao agente.', "decidedAt" = (now() at time zone 'utc') where "tenantId" = $1 and status = 'PENDING'`,
+    [tenantId],
+  );
   return { header, skipped, hasKey };
 }
 
-/** Um endereço livre para a empresa que chega. Com trava: duas chegando juntas não ficam com o mesmo. */
-export async function freeSlug(db: pg.Client, { slug, name }: CompanyHeader['company']) {
+/** Um endereço livre para a empresa que chega, fora os `reserved`. Com trava: duas chegando juntas não ficam com o mesmo. */
+export async function freeSlug(db: pg.Client, { slug, name }: CompanyHeader['company'], reserved: string[] = []) {
   const base = slugify(slug) || slugify(name) || 'empresa';
   await db.query(`select pg_advisory_xact_lock(hashtext('matilha-slug'))`);
   const { rows } = await db.query<{ slug: string }>('select slug from "Tenant" where slug = $1 or starts_with(slug, $2)', [base, `${base}-`]);
-  const taken = new Set([...rows.map((r) => r.slug), 'admin', 'login', 'convite', 'api', 'novo', 'configuracoes', 'sem-empresa']);
+  const taken = new Set([...rows.map((r) => r.slug), ...reserved, 'admin', 'login', 'convite', 'api', 'novo', 'configuracoes', 'sem-empresa']);
   let free = base;
   for (let n = 2; taken.has(free); n++) free = `${base}-${n}`;
   return free;

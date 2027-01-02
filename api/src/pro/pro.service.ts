@@ -236,6 +236,8 @@ export class ProService {
   private async importReturned(file: string, { code, key, sentFrom }: { code: string; key: string; sentFrom: string | null }) {
     const tenantId = randomUUID();
     const secret = Buffer.from(key, 'hex');
+    // O endereço libera a pasta de planos desta máquina: só a empresa que saiu daqui o recebe de volta (em finish).
+    const reserved = (this.config.get('HARNESS_TENANTS', { infer: true }) ?? '').split(',').map((s) => s.trim());
     await withClient(this.config.get('DATABASE_URL', { infer: true }), async (db) => {
       await db.query('begin');
       let created: string[] = [];
@@ -253,7 +255,7 @@ export class ProService {
         },
         integrationOk: (name, config) => this.integrationOk(name, config),
         create: async (header, newId) => {
-          const result = await createReturned(db, tenantId, header, newId);
+          const result = await createReturned(db, tenantId, header, newId, reserved);
           created = result.created;
           return result.known;
         },

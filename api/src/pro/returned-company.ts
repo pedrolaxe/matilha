@@ -16,8 +16,8 @@ export const newPassword = () => Array.from({ length: 3 }, () => Array.from({ le
  * Cria a empresa que volta da nuvem, ainda parada. Quem já tem conta aqui com o mesmo e-mail continua com ela; quem não
  * tem ganha uma, sem senha até a volta terminar. Quem só escreveu e não é mais da equipe fica como um nome.
  */
-export async function createReturned(db: pg.Client, tenantId: string, { company, people }: CompanyHeader, newId: (id: string) => string) {
-  const slug = await freeSlug(db, company);
+export async function createReturned(db: pg.Client, tenantId: string, { company, people }: CompanyHeader, newId: (id: string) => string, reserved: string[]) {
+  const slug = await freeSlug(db, company, reserved);
   await db.query(
     `insert into "Tenant" (id, name, slug, status, "tasksSource", "updatedAt") values ($1, $2, $3, 'SUSPENDED', $4, (now() at time zone 'utc'))`,
     [tenantId, company.name, slug, company.tasksSource],

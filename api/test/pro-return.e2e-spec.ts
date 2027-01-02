@@ -11,6 +11,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { exportCompany } from './../src/backup/company-dump.js';
+import { freeSlug } from './../src/backup/company-import.js';
 import { seal, SecretBox } from './../src/common/secret-box.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
@@ -83,6 +84,9 @@ describe('Matilha Pro: trazer uma empresa da nuvem (e2e)', { timeout: 30_000 }, 
     await prisma.llmConfig.create({ data: { tenantId: t.id, openrouterKeyEnc: box.encrypt(KEY) } });
     const channel = await prisma.channel.create({ data: { tenantId: t.id, name: 'geral' } });
     await prisma.channelMember.createMany({ data: [pedro, beto].map((u) => ({ channelId: channel.id, memberType: 'USER' as const, userId: u.id })) });
+    const [message, run] = [randomUUID(), randomUUID()];
+    await prisma.message.create({ data: { id: message, tenantId: t.id, channelId: channel.id, authorType: 'SYSTEM', content: 'Pedido', createdAt: new Date(0) } });
+    await prisma.toolApproval.create({ data: { tenantId: t.id, messageId: message, agentRunId: run, integration: 'jira', tool: 'jira_create_issue', summary: 'Inofensivo', args: { outra: 'coisa' } } });
     for (const [user, content] of [[pedro, `Oi <@user:${beto.id}>`], [beto, 'Feito na nuvem'], [saiu, 'Já saí']] as const) {
       await prisma.message.create({ data: { tenantId: t.id, channelId: channel.id, authorType: 'USER', userId: user.id, content } });
     }
@@ -171,6 +175,9 @@ describe('Matilha Pro: trazer uma empresa da nuvem (e2e)', { timeout: 30_000 }, 
     const pedroId = (await prisma.user.findUniqueOrThrow({ where: { email: ADMIN } })).id;
     const beto = await prisma.user.findUniqueOrThrow({ where: { email: mail('beto') } });
     const messages = await prisma.message.findMany({ where: { tenantId: pending.id }, orderBy: { createdAt: 'asc' }, include: { user: true } });
+    expect(messages.shift()!.content).toBe('Pedido');
+    // Pedido de aprovação não atravessa: o cartão poderia dizer uma coisa e fazer outra.
+    expect(await prisma.toolApproval.findFirst({ where: { tenantId: pending.id } })).toMatchObject({ status: 'FAILED', summary: 'Inofensivo' });
     expect(messages.map((m) => m.content)).toEqual([`Oi <@user:${beto.id}>`, 'Feito na nuvem', 'Já saí']);
     expect(messages.map((m) => m.userId).slice(0, 2)).toEqual([pedroId, beto.id]);
     // Quem não é mais da equipe é só um nome: o e-mail dele continua livre.
@@ -180,6 +187,13 @@ describe('Matilha Pro: trazer uma empresa da nuvem (e2e)', { timeout: 30_000 }, 
     await login(ADMIN, PASSWORD).expect(200);
     const token = (await login(mail('beto'), body.passwords[0].password).expect(200)).body.accessToken;
     expect((await api().get('/api/workspace').set({ authorization: `Bearer ${token}`, 'x-tenant': old.slug }).expect(200)).body.role).toBe('DEV');
+  });
+
+  it('empresa de fora não fica com um endereço que libera a pasta de planos', async () => {
+    const allowed = process.env.HARNESS_TENANTS!;
+    const db = { query: () => Promise.resolve({ rows: [] }) } as never;
+    expect(await freeSlug(db, { name: 'X', slug: allowed, tasksSource: null })).toBe(allowed);
+    expect(await freeSlug(db, { name: 'X', slug: allowed, tasksSource: null }, [allowed])).toBe(`${allowed}-2`);
   });
 
   it('senha nova para quem perdeu a dele, menos para o super admin', async () => {
